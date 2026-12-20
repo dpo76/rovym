@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { toPng } from 'html-to-image';
+import { toBlob } from 'html-to-image';
 import type { Card, CoachResult, RoutineDraft } from '../engine/types';
 import { Chart } from './Chart';
 import { StoryCard } from './StoryCard';
@@ -157,8 +157,7 @@ function ShareSheet({ card, result, onClose }: { card: Card; result: CoachResult
   async function render(): Promise<Blob | null> {
     if (!ref.current) return null;
     await document.fonts?.ready;
-    const url = await toPng(ref.current, { pixelRatio: 2, cacheBust: true });
-    return (await fetch(url)).blob();
+    return toBlob(ref.current, { pixelRatio: 2, cacheBust: true });
   }
 
   async function save() {
