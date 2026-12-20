@@ -1,0 +1,247 @@
+// ROVYM server: Hevy sign-in, a narrow proxy to the Hevy API, and static files.
+// Runs on Cloudflare Workers. Workout data passes straight through to the
+// browser, where it is analysed; nothing is stored on the server.
+
+interface Env {
+  ASSETS: Fetcher;
+  HEVY_CLIENT_ID: string;
+  HEVY_CLIENT_SECRET: string;
+  SESSION_SECRET: string; // any long random string
+  APP_URL: string;        // e.g. https://rovym.app or http://localhost:3000
+}
+
+interface Session {
+  a: string;   // access token
+  r: string;   // refresh token (single use, rotates)
+  x: number;   // access token expiry, ms epoch
+  u?: string;  // Hevy username
+  p?: string | null; // profile picture
+}
+
+const HEVY_AUTHORIZE = 'https://hevy.com/oauth/authorize';
+const HEVY_TOKEN = 'https://hevy.com/api/token';
+const HEVY_API = 'https://api.hevyapp.com';
+const SESSION_COOKIE = 'rovym_s';
+const STATE_COOKIE = 'rovym_state';
+
+// Only these Hevy reads are reachable through the proxy.
+const READ_ALLOW = new Set(['workouts', 'exercise_templates', 'body_measurements', 'routines', 'user/info']);
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    try {
+      if (url.pathname === '/auth/login') return login(env);
+      if (url.pathname === '/auth/callback') return await callback(req, env, url);
+      if (url.pathname === '/auth/logout' && req.method === 'POST') return logout(req, env);
+      if (url.pathname === '/api/me') return await me(req, env);
+      if (url.pathname.startsWith('/api/hevy/') && req.method === 'GET') return await proxyRead(req, env, url);
+      if (url.pathname === '/api/routines' && req.method === 'POST') return await createRoutine(req, env);
+      if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return json({ error: 'not_found' }, 404);
+      return env.ASSETS.fetch(req);
+    } catch (err) {
+      console.error('rovym error', (err as Error).message);
+      return json({ error: 'server_error' }, 500);
+    }
+  },
+} satisfies ExportedHandler<Env>;
+
+// ---------- auth ----------
+function login(env: Env): Response {
+  const state = randomHex(24);
+  const target = new URL(HEVY_AUTHORIZE);
+  target.searchParams.set('client_id', env.HEVY_CLIENT_ID);
+  target.searchParams.set('redirect_uri', `${env.APP_URL}/auth/callback`);
+  target.searchParams.set('state', state);
+  return new Response(null, {
+    status: 302,
+    headers: { location: target.toString(), 'set-cookie': cookie(env, STATE_COOKIE, state, 600) },
+  });
+}
+
+async function callback(req: Request, env: Env, url: URL): Promise<Response> {
+  const expected = readCookie(req, STATE_COOKIE);
+  const clearState = cookie(env, STATE_COOKIE, '', 0);
+  if (url.searchParams.get('error')) return redirect('/?connect=declined', [clearState]);
+  const state = url.searchParams.get('state');
+  const code = url.searchParams.get('code');
+  if (!expected || !state || state !== expected || !code) return redirect('/?connect=failed', [clearState]);
+
+  const tokens = await tokenRequest(env, { grant_type: 'authorization_code', code });
+  if (!tokens) return redirect('/?connect=failed', [clearState]);
+  const session: Session = {
+    a: tokens.access_token, r: tokens.refresh_token, x: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+    u: tokens.username, p: tokens.profile_pic ?? null,
+  };
+  return redirect('/app', [clearState, cookie(env, SESSION_COOKIE, await seal(env, session), 60 * 60 * 24 * 60)]);
+}
+
+function logout(req: Request, env: Env): Response {
+  if (!sameOrigin(req, env)) return json({ error: 'forbidden' }, 403);
+  return json({ ok: true }, 200, [cookie(env, SESSION_COOKIE, '', 0)]);
+}
+
+interface TokenResponse { access_token: string; refresh_token: string; expires_in?: number; username?: string; profile_pic?: string | null }
+
+async function tokenRequest(env: Env, fields: Record<string, string>): Promise<TokenResponse | null> {
+  const res = await fetch(HEVY_TOKEN, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+    body: new URLSearchParams({ ...fields, client_id: env.HEVY_CLIENT_ID, client_secret: env.HEVY_CLIENT_SECRET }),
+    redirect: 'manual',
+  });
+  if (!res.ok) return null;
+  const body = (await res.json().catch(() => null)) as TokenResponse | null;
+  return body?.access_token && body?.refresh_token ? body : null;
+}
+
+// The only place that refreshes. The browser calls this before loading data,
+// and again after any 401, so two refreshes never race (Hevy refresh tokens are single use).
+async function me(req: Request, env: Env): Promise<Response> {
+  const s = await readSession(req, env);
+  if (!s) return json({ connected: false });
+  if (s.x - Date.now() > 120_000 && !new URL(req.url).searchParams.has('force')) {
+    return json({ connected: true, username: s.u ?? null, profile_pic: s.p ?? null, expires_at: s.x });
+  }
+  const t = await tokenRequest(env, { grant_type: 'refresh_token', refresh_token: s.r });
+  if (!t) return json({ connected: false, reason: 'reconnect' }, 200, [cookie(env, SESSION_COOKIE, '', 0)]);
+  const next: Session = { ...s, a: t.access_token, r: t.refresh_token, x: Date.now() + (t.expires_in ?? 3600) * 1000 };
+  return json(
+    { connected: true, username: next.u ?? null, profile_pic: next.p ?? null, expires_at: next.x },
+    200,
+    [cookie(env, SESSION_COOKIE, await seal(env, next), 60 * 60 * 24 * 60)],
+  );
+}
+
+// ---------- Hevy API ----------
+async function proxyRead(req: Request, env: Env, url: URL): Promise<Response> {
+  const path = url.pathname.slice('/api/hevy/'.length);
+  if (!READ_ALLOW.has(path)) return json({ error: 'not_allowed' }, 403);
+  const s = await readSession(req, env);
+  if (!s) return json({ error: 'not_connected' }, 401);
+  if (s.x <= Date.now()) return json({ error: 'expired' }, 401);
+  const target = new URL(`${HEVY_API}/v1/${path}`);
+  for (const key of ['page', 'pageSize']) {
+    const v = url.searchParams.get(key);
+    if (v && /^\d{1,4}$/.test(v)) target.searchParams.set(key, v);
+  }
+  const res = await fetch(target, { headers: { authorization: `Bearer ${s.a}`, accept: 'application/json' } });
+  if (res.status === 404 && path !== 'user/info') return json({ page: 1, page_count: 0 }); // empty collections
+  return new Response(res.body, {
+    status: res.status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...(res.headers.get('retry-after') ? { 'retry-after': res.headers.get('retry-after')! } : {}) },
+  });
+}
+
+async function createRoutine(req: Request, env: Env): Promise<Response> {
+  if (!sameOrigin(req, env) || req.headers.get('x-rovym') !== '1') return json({ error: 'forbidden' }, 403);
+  const s = await readSession(req, env);
+  if (!s || s.x <= Date.now()) return json({ error: 'not_connected' }, 401);
+  const body = (await req.json().catch(() => null)) as { routine?: unknown } | null;
+  const routine = validateRoutine(body?.routine);
+  if (!routine) return json({ error: 'invalid_routine' }, 400);
+  const res = await fetch(`${HEVY_API}/v1/routines`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${s.a}`, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ routine: { ...routine, folder_id: null } }),
+  });
+  const out = await res.text();
+  return new Response(out, { status: res.status, headers: { 'content-type': 'application/json' } });
+}
+
+// Accept only the shape ROVYM creates, so the endpoint cannot be used for anything else.
+function validateRoutine(r: unknown) {
+  if (!r || typeof r !== 'object') return null;
+  const o = r as Record<string, unknown>;
+  if (typeof o.title !== 'string' || !o.title.startsWith('ROVYM') || o.title.length > 100) return null;
+  if (typeof o.notes !== 'string' || o.notes.length > 500) return null;
+  if (!Array.isArray(o.exercises) || o.exercises.length < 1 || o.exercises.length > 6) return null;
+  const exercises = [];
+  for (const e of o.exercises as Record<string, unknown>[]) {
+    if (typeof e.exercise_template_id !== 'string' || !/^[A-Za-z0-9-]{4,64}$/.test(e.exercise_template_id)) return null;
+    if (!Array.isArray(e.sets) || e.sets.length < 1 || e.sets.length > 10) return null;
+    const sets = [];
+    for (const st of e.sets as Record<string, unknown>[]) {
+      const w = Number(st.weight_kg), reps = Number(st.reps);
+      if (!(w > 0 && w < 1000) || !(Number.isInteger(reps) && reps > 0 && reps <= 50)) return null;
+      sets.push({ type: 'normal', weight_kg: w, reps });
+    }
+    const notes = Array.isArray(e.pinned_notes) ? (e.pinned_notes as { content?: unknown }[]).filter((n) => typeof n.content === 'string' && n.content.length <= 500).slice(0, 3).map((n) => ({ content: n.content as string })) : [];
+    exercises.push({ exercise_template_id: e.exercise_template_id, rest_seconds: Math.min(600, Math.max(0, Number(e.rest_seconds) || 90)), pinned_notes: notes, sets });
+  }
+  return { title: o.title, notes: o.notes, exercises };
+}
+
+// ---------- sessions (AES-GCM encrypted cookie) ----------
+async function key(env: Env): Promise<CryptoKey> {
+  const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(env.SESSION_SECRET));
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+async function seal(env: Env, s: Session): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await key(env), new TextEncoder().encode(JSON.stringify(s))));
+  const all = new Uint8Array(iv.length + ct.length);
+  all.set(iv);
+  all.set(ct, iv.length);
+  return b64url(all);
+}
+
+async function readSession(req: Request, env: Env): Promise<Session | null> {
+  const v = readCookie(req, SESSION_COOKIE);
+  if (!v) return null;
+  try {
+    const all = unb64url(v);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12) }, await key(env), all.slice(12));
+    return JSON.parse(new TextDecoder().decode(pt)) as Session;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- helpers ----------
+function cookie(env: Env, name: string, value: string, maxAge: number): string {
+  const secure = env.APP_URL.startsWith('https://') ? '; Secure' : '';
+  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
+function readCookie(req: Request, name: string): string | null {
+  const raw = req.headers.get('cookie') ?? '';
+  for (const part of raw.split(/;\s*/)) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i) === name) return part.slice(i + 1);
+  }
+  return null;
+}
+
+function sameOrigin(req: Request, env: Env): boolean {
+  const origin = req.headers.get('origin');
+  return !origin || origin === new URL(env.APP_URL).origin;
+}
+
+function redirect(location: string, cookies: string[] = []): Response {
+  const h = new Headers({ location });
+  for (const c of cookies) h.append('set-cookie', c);
+  return new Response(null, { status: 302, headers: h });
+}
+
+function json(data: unknown, status = 200, cookies: string[] = []): Response {
+  const h = new Headers({ 'content-type': 'application/json', 'cache-control': 'no-store' });
+  for (const c of cookies) h.append('set-cookie', c);
+  return new Response(JSON.stringify(data), { status, headers: h });
+}
+
+function randomHex(bytes: number): string {
+  return [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function b64url(bytes: Uint8Array): string {
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function unb64url(s: string): Uint8Array {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
