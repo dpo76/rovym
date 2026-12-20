@@ -13,8 +13,8 @@ button { font: inherit; }
 :focus-visible { outline: 2px solid var(--volt); outline-offset: 2px; }
 
 .stripe { position: fixed; left: 0; right: 0; top: 0; height: 4px; background: var(--volt); z-index: 5; }
-.wordmark { font-family: Geist, Inter, sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 0.22em; }
-.wordmark.big { font-size: 30px; }
+.wordmark { display: inline-flex; align-items: center; margin: 0; line-height: 0; color: var(--fg); }
+.wordmark svg { display: block; }
 
 /* check-in screen */
 .screen { min-height: 100dvh; max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; position: relative; }

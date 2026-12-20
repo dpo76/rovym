@@ -2,6 +2,7 @@ import { forwardRef } from 'react';
 import type { Card, CoachResult } from '../engine/types';
 import { Chart } from './Chart';
 import { C, TONE } from './theme';
+import { Logo } from './Logo';
 
 interface Props {
   card: Card;
@@ -47,7 +48,7 @@ export const StoryCard = forwardRef<HTMLDivElement, Props>(function StoryCard({ 
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'relative' }}>
         <div>
-          <div style={{ fontFamily: 'Geist, sans-serif', fontWeight: 700, fontSize: story ? 18 : 15, letterSpacing: '0.22em' }}>ROVYM</div>
+          <Logo height={story ? 20 : 16} />
           <div style={{ fontSize: 12, color: C.muted, marginTop: 4 }}>{lift} · {result.meta.rangeDates}</div>
         </div>
         <div style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.08em', color: C.onVolt, background: C.volt, padding: '4px 9px', borderRadius: 999 }}>{result.meta.rangeLabel.toUpperCase()}</div>

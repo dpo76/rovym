@@ -5,6 +5,7 @@ import { Chart } from './Chart';
 import { StoryCard } from './StoryCard';
 import { C, TONE } from './theme';
 import { createRoutine } from './data';
+import { Logo } from './Logo';
 
 export type RangeKey = '8w' | '12w' | '26w' | 'all';
 export const RANGES: { key: RangeKey; label: string }[] = [
@@ -40,7 +41,7 @@ export function CheckIn({ result, range, onRange, demo, username, onDisconnect }
       <div className="stripe" aria-hidden="true" />
       <header className="top">
         <div>
-          <div className="wordmark">ROVYM</div>
+          <div className="wordmark"><Logo height={15} /></div>
           <h1 className="title">Your check-in</h1>
           <label className="range">
             <span className="sr-only">Time range</span>

@@ -4,6 +4,7 @@ import { sampleHistory } from '../engine/sample';
 import type { DateRange } from '../engine/types';
 import { CheckIn, RANGES, type RangeKey } from './CheckIn';
 import { disconnect, loadHevy, NotConnected, type Loaded } from './data';
+import { Logo } from './Logo';
 
 export function App() {
   const path = window.location.pathname;
@@ -45,7 +46,7 @@ function CoachApp({ demo }: { demo: boolean }) {
     return (
       <div className="screen center-screen">
         <div className="stripe" aria-hidden="true" />
-        <div className="wordmark big">ROVYM</div>
+        <h1 className="wordmark big"><Logo height={28} /></h1>
         <p className="lead">{error.message}</p>
         {error.connect ? <a className="primary" href="/auth/login">Connect Hevy</a> : <button className="primary" onClick={() => window.location.reload()}>Try again</button>}
         <a className="link-small" href="/app?demo=1">Try it with sample data</a>
@@ -56,7 +57,7 @@ function CoachApp({ demo }: { demo: boolean }) {
     return (
       <div className="screen center-screen" aria-busy="true">
         <div className="stripe" aria-hidden="true" />
-        <div className="wordmark big">ROVYM</div>
+        <h1 className="wordmark big"><Logo height={28} /></h1>
         <p className="lead" aria-live="polite">{progress.label}…</p>
         <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress.pct * 100)}>
           <div style={{ width: `${Math.round(progress.pct * 100)}%` }} />
@@ -83,7 +84,7 @@ function Landing() {
     <div className="landing">
       <div className="stripe" aria-hidden="true" />
       <header className="land-top">
-        <div className="wordmark">ROVYM</div>
+        <div className="wordmark"><Logo height={15} /></div>
         <a className="link-small" href="/app?demo=1">See a sample check-in</a>
       </header>
       <main className="land-main">
