@@ -32,7 +32,7 @@ ROVYM is an AI lifting coach for [Hevy](https://www.hevy.com). It reads your Hev
 
 ## Privacy
 
-Workout data is fetched through ROVYM's server and analysed **in your browser**. Nothing is stored on the server, and Hevy data is never used to train AI models. The sign-in is an AES-GCM encrypted, HTTP-only cookie holding the Hevy tokens. See `public/privacy.html`.
+Workout data is fetched through ROVYM's server and analysed **in your browser**. Nothing is stored on the server, and Hevy data is never used to train AI models. The sign-in is an AES-GCM encrypted, HTTP-only cookie holding the Hevy tokens. See `public/privacy.html` and [SECURITY.md](SECURITY.md).
 
 ## How it's built
 
@@ -56,7 +56,7 @@ test/         engine and worker tests (vitest)
 
 ```bash
 npm install
-npm test                      # 23 tests: engine, coaching rules, OAuth/proxy flow
+npm test                      # 27 tests: engine, coaching rules, OAuth/proxy flow, security
 npm run dev                   # front end only; open http://localhost:5173/app?demo=1
 
 cp .dev.vars.example .dev.vars   # add your Hevy client secret and a random SESSION_SECRET

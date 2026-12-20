@@ -1,7 +1,7 @@
 {
   "name": "rovym",
   "version": "1.0.0",
-  "description": "ROVYM \u2014 an AI lifting coach for Hevy. Strength, understood.",
+  "description": "ROVYM — an AI lifting coach for Hevy. Strength, understood.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -23,6 +23,8 @@
     "wrangler": "^4.176.0"
   },
   "dependencies": {
+    "@fontsource/geist": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
     "html-to-image": "^1.11.13",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
