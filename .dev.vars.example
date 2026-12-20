@@ -1,0 +1,5 @@
+# Copy to .dev.vars for local testing (never commit .dev.vars)
+APP_URL=http://localhost:3000
+HEVY_CLIENT_ID=6eb0bc4a62e0e144fe0cd5a2e525a386
+HEVY_CLIENT_SECRET=paste-your-client-secret-here
+SESSION_SECRET=any-long-random-string

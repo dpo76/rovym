@@ -56,7 +56,7 @@ test/         engine and worker tests (vitest)
 
 ```bash
 npm install
-npm test                      # 19 tests: engine + OAuth/proxy flow
+npm test                      # 23 tests: engine, coaching rules, OAuth/proxy flow
 npm run dev                   # front end only; open http://localhost:5173/app?demo=1
 
 cp .dev.vars.example .dev.vars   # add your Hevy client secret and a random SESSION_SECRET
@@ -65,18 +65,23 @@ npm run preview               # full app with Hevy sign-in at http://localhost:3
 
 `http://localhost:3000/auth/callback` must be listed as a redirect URI on the Hevy OAuth app (it is).
 
-## Deploy to Cloudflare (free plan)
+## Deploy to Cloudflare Pages (free plan)
 
-1. Create a free Cloudflare account and add `rovym.app` as a site. Cloudflare will show two nameservers. Set them at your domain registrar.
-2. Log in from this folder: `npx wrangler login`
-3. Set the secrets. Each command asks you to paste the value; nothing goes in a file:
+The live site runs on Cloudflare Pages in advanced mode: the built front end plus one `_worker.js` that serves the API and hands everything else to the static assets.
+
+1. Build the front end and the worker:
    ```bash
-   npx wrangler secret put HEVY_CLIENT_ID       # 6eb0bc4a62e0e144fe0cd5a2e525a386
-   npx wrangler secret put HEVY_CLIENT_SECRET   # from developers.hevy.com/apps
-   npx wrangler secret put SESSION_SECRET       # any long random string
+   npm run build
+   npx esbuild worker/index.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=dist/_worker.js
    ```
-4. Deploy: `npm run deploy`
-5. In the Cloudflare dashboard: Workers & Pages → rovym → Settings → Domains & Routes → Add custom domain → `rovym.app`.
+2. In the Cloudflare dashboard: Workers & Pages → Create → Pages → Upload assets. Name the project `rovym` and upload the `dist` folder (or a zip of it).
+3. Settings → Variables and Secrets:
+   - `APP_URL` = `https://rovym.app` (text)
+   - `HEVY_CLIENT_ID` = `6eb0bc4a62e0e144fe0cd5a2e525a386` (text)
+   - `HEVY_CLIENT_SECRET` (secret, from developers.hevy.com/apps)
+   - `SESSION_SECRET` (secret, any long random string)
+4. Custom domains → add `rovym.app`.
+5. Redeploy after any change: Deployments → Create deployment → upload the new `dist`.
 6. Visit https://rovym.app, connect Hevy, and check your own check-in.
 
 Free plan limits: 100,000 requests a day, and static files are free. A full check-in for someone with 500 workouts takes about 60 requests.
@@ -84,7 +89,7 @@ Free plan limits: 100,000 requests a day, and static files are free. A full chec
 ## Hevy Labs submission checklist
 
 - [ ] Deployed at https://rovym.app, tested with your own account and a friend's (the app allows 10 accounts before review)
-- [ ] Repo pushed to GitHub
+- [x] Repo pushed to GitHub: https://github.com/dpo76/rovym
 - [ ] Three screenshots: check-in card, plan card, share image
 - [ ] Apply at https://developers.hevy.com/labs. Category: **Insight**. One line: "An AI lifting coach that turns your Hevy log into verdicts, reasons and next steps, with honest data limits."
 - [ ] Apply for app review in the developer portal so more than 10 accounts can connect (needed for Community choice)
