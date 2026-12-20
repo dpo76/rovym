@@ -1,0 +1,32 @@
+{
+  "name": "rovym",
+  "version": "1.0.0",
+  "description": "ROVYM \u2014 an AI lifting coach for Hevy. Strength, understood.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p .",
+    "preview": "npm run build && wrangler dev --port 3000",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "author": "David Ostroff Design LLC",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.0"
+  },
+  "dependencies": {
+    "html-to-image": "^1.11.13",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "private": true,
+  "type": "module"
+}
