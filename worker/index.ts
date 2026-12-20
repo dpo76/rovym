@@ -11,6 +11,8 @@ interface Env {
 }
 
 interface Session {
+  v?: 1;       // format version
+  i?: number;  // first sign-in, ms epoch (sessions end 60 days after this, even with refreshes)
   a: string;   // access token
   r: string;   // refresh token (single use, rotates)
   x: number;   // access token expiry, ms epoch
@@ -23,28 +25,68 @@ const HEVY_TOKEN = 'https://hevy.com/api/token';
 const HEVY_API = 'https://api.hevyapp.com';
 const SESSION_COOKIE = 'rovym_s';
 const STATE_COOKIE = 'rovym_state';
+const SESSION_MAX_AGE = 60 * 60 * 24 * 60; // 60 days, in seconds
+const MAX_BODY = 16 * 1024;
+
+// Sent with every response, pages and API alike.
+const SECURITY_HEADERS: Record<string, string> = {
+  'content-security-policy': [
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "font-src 'self' data:",
+    "img-src 'self' data: blob:",
+    "connect-src 'self'",
+    "manifest-src 'self'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    'upgrade-insecure-requests',
+  ].join('; '),
+  'strict-transport-security': 'max-age=63072000; includeSubDomains; preload',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), interest-cohort=(), browsing-topics=()',
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-resource-policy': 'same-origin',
+  'x-permitted-cross-domain-policies': 'none',
+};
 
 // Only these Hevy reads are reachable through the proxy.
 const READ_ALLOW = new Set(['workouts', 'exercise_templates', 'body_measurements', 'routines', 'user/info']);
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
+    return secure(await route(req, env));
+  },
+} satisfies ExportedHandler<Env>;
+
+async function route(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     try {
-      if (url.pathname === '/auth/login') return login(env);
+      if (url.pathname === '/auth/login' && req.method === 'GET') return login(env);
       if (url.pathname === '/auth/callback') return await callback(req, env, url);
       if (url.pathname === '/auth/logout' && req.method === 'POST') return logout(req, env);
       if (url.pathname === '/api/me') return await me(req, env);
       if (url.pathname.startsWith('/api/hevy/') && req.method === 'GET') return await proxyRead(req, env, url);
       if (url.pathname === '/api/routines' && req.method === 'POST') return await createRoutine(req, env);
       if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return json({ error: 'not_found' }, 404);
+      if (req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'method_not_allowed' }, 405);
       return env.ASSETS.fetch(req);
     } catch (err) {
       console.error('rovym error', (err as Error).message);
       return json({ error: 'server_error' }, 500);
     }
-  },
-} satisfies ExportedHandler<Env>;
+}
+
+function secure(res: Response): Response {
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
+  out.headers.delete('x-powered-by');
+  return out;
+}
 
 // ---------- auth ----------
 function login(env: Env): Response {
@@ -53,32 +95,32 @@ function login(env: Env): Response {
   target.searchParams.set('client_id', env.HEVY_CLIENT_ID);
   target.searchParams.set('redirect_uri', `${env.APP_URL}/auth/callback`);
   target.searchParams.set('state', state);
-  return new Response(null, {
-    status: 302,
-    headers: { location: target.toString(), 'set-cookie': cookie(env, STATE_COOKIE, state, 600) },
-  });
+  return redirect(target.toString(), [cookie(env, STATE_COOKIE, state, 600, 'Lax')]);
 }
 
 async function callback(req: Request, env: Env, url: URL): Promise<Response> {
-  const expected = readCookie(req, STATE_COOKIE);
-  const clearState = cookie(env, STATE_COOKIE, '', 0);
+  const expected = readCookie(req, cookieName(env, STATE_COOKIE));
+  const clearState = cookie(env, STATE_COOKIE, '', 0, 'Lax');
   if (url.searchParams.get('error')) return redirect('/?connect=declined', [clearState]);
   const state = url.searchParams.get('state');
   const code = url.searchParams.get('code');
-  if (!expected || !state || state !== expected || !code) return redirect('/?connect=failed', [clearState]);
+  if (!expected || !state || !safeEqual(state, expected) || !code || code.length > 512) return redirect('/?connect=failed', [clearState]);
 
   const tokens = await tokenRequest(env, { grant_type: 'authorization_code', code });
   if (!tokens) return redirect('/?connect=failed', [clearState]);
   const session: Session = {
+    v: 1, i: Date.now(),
     a: tokens.access_token, r: tokens.refresh_token, x: Date.now() + (tokens.expires_in ?? 3600) * 1000,
     u: tokens.username, p: tokens.profile_pic ?? null,
   };
-  return redirect('/app', [clearState, cookie(env, SESSION_COOKIE, await seal(env, session), 60 * 60 * 24 * 60)]);
+  return redirect('/app', [clearState, cookie(env, SESSION_COOKIE, await seal(env, session), SESSION_MAX_AGE)]);
 }
 
 function logout(req: Request, env: Env): Response {
   if (!sameOrigin(req, env)) return json({ error: 'forbidden' }, 403);
-  return json({ ok: true }, 200, [cookie(env, SESSION_COOKIE, '', 0)]);
+  const res = json({ ok: true }, 200, [cookie(env, SESSION_COOKIE, '', 0)]);
+  res.headers.set('clear-site-data', '"cookies", "storage"');
+  return res;
 }
 
 interface TokenResponse { access_token: string; refresh_token: string; expires_in?: number; username?: string; profile_pic?: string | null }
@@ -109,7 +151,7 @@ async function me(req: Request, env: Env): Promise<Response> {
   return json(
     { connected: true, username: next.u ?? null, profile_pic: next.p ?? null, expires_at: next.x },
     200,
-    [cookie(env, SESSION_COOKIE, await seal(env, next), 60 * 60 * 24 * 60)],
+    [cookie(env, SESSION_COOKIE, await seal(env, next), sessionCookieAge(next))],
   );
 }
 
@@ -135,9 +177,14 @@ async function proxyRead(req: Request, env: Env, url: URL): Promise<Response> {
 
 async function createRoutine(req: Request, env: Env): Promise<Response> {
   if (!sameOrigin(req, env) || req.headers.get('x-rovym') !== '1') return json({ error: 'forbidden' }, 403);
+  if (!(req.headers.get('content-type') ?? '').startsWith('application/json')) return json({ error: 'unsupported_media_type' }, 415);
+  if (Number(req.headers.get('content-length') ?? '0') > MAX_BODY) return json({ error: 'too_large' }, 413);
+  const raw = await req.text();
+  if (raw.length > MAX_BODY) return json({ error: 'too_large' }, 413);
   const s = await readSession(req, env);
   if (!s || s.x <= Date.now()) return json({ error: 'not_connected' }, 401);
-  const body = (await req.json().catch(() => null)) as { routine?: unknown } | null;
+  let body: { routine?: unknown } | null = null;
+  try { body = JSON.parse(raw); } catch { body = null; }
   const routine = validateRoutine(body?.routine);
   if (!routine) return json({ error: 'invalid_routine' }, 400);
   const res = await fetch(`${HEVY_API}/v1/routines`, {
@@ -146,7 +193,7 @@ async function createRoutine(req: Request, env: Env): Promise<Response> {
     body: JSON.stringify({ routine: { ...routine, folder_id: null } }),
   });
   const out = await res.text();
-  return new Response(out, { status: res.status, headers: { 'content-type': 'application/json' } });
+  return new Response(res.ok ? out : JSON.stringify({ error: 'hevy_error', status: res.status }), { status: res.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
 
 // Accept only the shape ROVYM creates, so the endpoint cannot be used for anything else.
@@ -188,21 +235,43 @@ async function seal(env: Env, s: Session): Promise<string> {
 }
 
 async function readSession(req: Request, env: Env): Promise<Session | null> {
-  const v = readCookie(req, SESSION_COOKIE);
-  if (!v) return null;
+  const v = readCookie(req, cookieName(env, SESSION_COOKIE));
+  if (!v || v.length > 4096) return null;
   try {
     const all = unb64url(v);
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12) }, await key(env), all.slice(12));
-    return JSON.parse(new TextDecoder().decode(pt)) as Session;
+    const s = JSON.parse(new TextDecoder().decode(pt)) as Session;
+    if (typeof s.a !== 'string' || typeof s.r !== 'string' || typeof s.x !== 'number') return null;
+    if (s.i !== undefined && Date.now() - s.i > SESSION_MAX_AGE * 1000) return null; // hard 60-day limit
+    return s;
   } catch {
     return null;
   }
 }
 
 // ---------- helpers ----------
-function cookie(env: Env, name: string, value: string, maxAge: number): string {
+// On https the cookies use the __Host- prefix: Secure, host-only, Path=/, so no subdomain can set or read them.
+// The session cookie is SameSite=Strict, so no other site can make requests that carry it.
+// The short-lived state cookie is Lax because it must survive the redirect back from Hevy.
+function cookieName(env: Env, name: string): string {
+  return env.APP_URL.startsWith('https://') ? `__Host-${name}` : name;
+}
+
+function cookie(env: Env, name: string, value: string, maxAge: number, sameSite: 'Strict' | 'Lax' = 'Strict'): string {
   const secure = env.APP_URL.startsWith('https://') ? '; Secure' : '';
-  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+  return `${cookieName(env, name)}=${value}; Path=/; HttpOnly; SameSite=${sameSite}; Max-Age=${maxAge}${secure}`;
+}
+
+function sessionCookieAge(s: Session): number {
+  if (!s.i) return SESSION_MAX_AGE;
+  return Math.max(0, Math.floor((s.i + SESSION_MAX_AGE * 1000 - Date.now()) / 1000));
+}
+
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
 function readCookie(req: Request, name: string): string | null {
@@ -214,13 +283,15 @@ function readCookie(req: Request, name: string): string | null {
   return null;
 }
 
+// State-changing requests must come from ROVYM's own pages.
 function sameOrigin(req: Request, env: Env): boolean {
   const origin = req.headers.get('origin');
-  return !origin || origin === new URL(env.APP_URL).origin;
+  if (origin) return origin === new URL(env.APP_URL).origin;
+  return req.headers.get('sec-fetch-site') === 'same-origin';
 }
 
 function redirect(location: string, cookies: string[] = []): Response {
-  const h = new Headers({ location });
+  const h = new Headers({ location, 'cache-control': 'no-store' });
   for (const c of cookies) h.append('set-cookie', c);
   return new Response(null, { status: 302, headers: h });
 }
