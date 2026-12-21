@@ -1,14 +1,15 @@
 {
   "name": "rovym",
   "version": "1.0.0",
-  "description": "ROVYM — an AI lifting coach for Hevy. Strength, understood.",
+  "description": "ROVYM \u2014 an AI lifting coach for Hevy. Strength, understood.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p .",
     "preview": "npm run build && wrangler dev --port 3000",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && npm run build:worker && wrangler pages deploy dist --project-name=rovym --branch=main",
+    "build:worker": "esbuild worker/index.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=dist/_worker.js"
   },
   "author": "David Ostroff Design LLC",
   "license": "UNLICENSED",

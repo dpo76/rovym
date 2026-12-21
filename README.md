@@ -69,22 +69,15 @@ npm run preview               # full app with Hevy sign-in at http://localhost:3
 
 The live site runs on Cloudflare Pages in advanced mode: the built front end plus one `_worker.js` that serves the API and hands everything else to the static assets.
 
-1. Build the front end and the worker:
-   ```bash
-   npm run build
-   npx esbuild worker/index.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=dist/_worker.js
-   ```
-2. In the Cloudflare dashboard: Workers & Pages → Create → Pages → Upload assets. Name the project `rovym` and upload the `dist` folder (or a zip of it).
-3. Settings → Variables and Secrets:
-   - `APP_URL` = `https://rovym.app` (text)
-   - `HEVY_CLIENT_ID` = `6eb0bc4a62e0e144fe0cd5a2e525a386` (text)
-   - `HEVY_CLIENT_SECRET` (secret, from developers.hevy.com/apps)
-   - `SESSION_SECRET` (secret, any long random string)
-4. Custom domains → add `rovym.app`.
-5. Redeploy after any change: Deployments → Create deployment → upload the new `dist`.
-6. Visit https://rovym.app, connect Hevy, and check your own check-in.
+**Automatic:** every push to `main` runs `.github/workflows/deploy.yml`, which type-checks, runs the tests, builds, and deploys. It needs one repository secret, `CLOUDFLARE_API_TOKEN`, with the permission *Account → Cloudflare Pages → Edit*. A failing test stops the deploy.
 
-Free plan limits: 100,000 requests a day, and static files are free. A full check-in for someone with 500 workouts takes about 60 requests.
+**By hand:** `npx wrangler login`, then `npm run deploy`.
+
+**Settings in Cloudflare** (Workers & Pages → rovym → Settings → Variables and Secrets):
+- `APP_URL` = `https://rovym.app` (text)
+- `HEVY_CLIENT_ID` = `6eb0bc4a62e0e144fe0cd5a2e525a386` (text)
+- `HEVY_CLIENT_SECRET` (secret, from developers.hevy.com/apps)
+- `SESSION_SECRET` (secret, any long random string)
 
 ## Hevy Labs submission checklist
 
