@@ -94,6 +94,7 @@ export function CheckIn({ result, range, onRange, demo, username, onDisconnect }
 
       <footer className="bottom">
         <button className="primary" onClick={() => setSharing(card)}>Share this verdict</button>
+        <a className="secondary" href={demo ? '/form?demo=squat' : '/form'}>Check your form from a video</a>
         <div className="fine">Strength, understood. · From {result.meta.sessions} Hevy sessions{demo ? ' (sample data)' : ''}</div>
       </footer>
 

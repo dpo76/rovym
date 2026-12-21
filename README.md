@@ -21,6 +21,15 @@ ROVYM is an AI lifting coach for [Hevy](https://www.hevy.com). It reads your Hev
 3. **Swipe through the verdicts**, then a plan that orders the fixes.
 4. **Act on it:** "Add to my routines" creates the suggested routine in Hevy, after you confirm.
 5. **Share** any verdict as a 1080×1920 story or 1080×1080 square image.
+6. **Form check** (`/form`): film a set of squats or deadlifts, or pick a video already attached to a Hevy workout, and get rep-by-rep cues. Body tracking runs on the device; the video is never uploaded or stored. Sample: https://rovym.app/form?demo=squat
+
+### Form check
+
+- **Squat:** depth (thigh angle at the bottom), hips rising first out of the hole, chest dropping on later reps, heels lifting, balance over mid-foot.
+- **Deadlift:** hips rising before the bar, bar drifting away from the legs, unfinished lockout, leaning back at the top.
+- **Both:** a grinding last rep is noted (not counted as a fault).
+- It refuses to guess: front views, short clips, a body out of frame, or the wrong lift get a "can't judge" card with filming tips. It doesn't judge back rounding, because joint points can't show the spine's curve.
+- Pose model: Google MediaPipe Pose Landmarker (Apache 2.0), served from ROVYM's own site at `/models/pose_landmarker_full.task`.
 
 ### Honesty rules
 
@@ -42,21 +51,22 @@ src/engine/   analysis engine (pure TypeScript, no dependencies)
   stats.ts      Epley e1RM, linear fit, helpers
   format.ts     units, rounding to 5 lb / 2.5 kg, dates
   sample.ts     deterministic sample history for demo and tests
-src/app/      React front end (check-in, charts, share images, routine sheet)
+src/form/     form check: rep detection and rules (analyze.ts), simulated lifters for tests and the demo (synth.ts), in-browser pose reading (pose.ts)
+src/app/      React front end (check-in, charts, share images, routine sheet, form check)
 worker/       Cloudflare Worker: Hevy OAuth, read-only proxy, routine creation
 test/         engine and worker tests (vitest)
 ```
 
 - **Front end:** Vite + React. Share images are made with `html-to-image`.
 - **Server:** one Cloudflare Worker. It handles OAuth (authorization code, server-side token exchange, single-use rotating refresh tokens refreshed in one place only), a proxy limited to five Hevy read endpoints, and a routine endpoint that only accepts routines titled "ROVYM …" in the exact shape the app creates.
-- **Hevy API used:** `GET /v1/workouts`, `/v1/exercise_templates`, `/v1/body_measurements`, `/v1/routines`, `/v1/user/info`; `POST /v1/routines`.
+- **Hevy API used:** `GET /v1/workouts`, `/v1/workouts/{id}`, `/v1/exercise_templates`, `/v1/body_measurements`, `/v1/routines`, `/v1/user/info`; `POST /v1/routines`. Workout videos are streamed from the media Hevy lists on the user's own workout, never from a URL the browser supplies.
 - **Scopes:** read-workout, read-exercise, read-routine, modify-routine, read-body-measurement, read-profile.
 
 ## Run it locally
 
 ```bash
 npm install
-npm test                      # 27 tests: engine, coaching rules, OAuth/proxy flow, security
+npm test                      # 54 tests: engine, coaching rules, form check, OAuth/proxy flow, security
 npm run dev                   # front end only; open http://localhost:5173/app?demo=1
 
 cp .dev.vars.example .dev.vars   # add your Hevy client secret and a random SESSION_SECRET

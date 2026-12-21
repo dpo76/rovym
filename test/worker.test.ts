@@ -137,3 +137,61 @@ describe('sign-in and proxy', () => {
     expect((await call('/api/routines', { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body: big })).status).toBe(413);
   });
 });
+
+describe('workout videos', () => {
+  async function signIn() {
+    const login = await call('/auth/login');
+    const state = new URL(login.headers.get('location')!).searchParams.get('state');
+    const cb = await call(`/auth/callback?code=c&state=${state}`, { headers: { cookie: cookieFrom(login, '__Host-rovym_state') } });
+    return cookieFrom(cb, '__Host-rovym_s');
+  }
+  const hevy = (media: unknown[], seen: string[] = []) => async (url: string | URL, init?: RequestInit) => {
+    const u = String(url);
+    seen.push(u + (init?.headers && (init.headers as Record<string, string>).range ? ` range=${(init.headers as Record<string, string>).range}` : ''));
+    if (u === 'https://hevy.com/api/token') return Response.json({ access_token: 'a', refresh_token: 'r', expires_in: 3600, username: 'jane' });
+    if (u === 'https://api.hevyapp.com/v1/workouts/abc12345-0000') return Response.json({ id: 'abc12345-0000', media });
+    if (u === 'https://cdn.example.com/workout-videos/v.mp4') return new Response('VIDEO', { status: 206, headers: { 'content-type': 'video/mp4', 'content-range': 'bytes 0-4/100', 'accept-ranges': 'bytes', 'content-length': '5' } });
+    if (u === 'https://cdn.example.com/workout-videos/v.jpg') return new Response('JPG', { headers: { 'content-type': 'image/jpeg' } });
+    if (u === 'https://cdn.example.com/page.html') return new Response('<html>', { headers: { 'content-type': 'text/html' } });
+    return new Response('nope', { status: 404 });
+  };
+
+  test('streams only the video Hevy lists on your own workout, with byte ranges', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', hevy([{ type: 'image', url: 'https://cdn.example.com/x.jpg' }, { type: 'video', url: 'https://cdn.example.com/workout-videos/v.mp4', thumbnail_url: 'https://cdn.example.com/workout-videos/v.jpg' }], seen));
+    const s = await signIn();
+    const res = await call('/api/hevy/workout-media?workout=abc12345-0000&i=1', { headers: { cookie: s, range: 'bytes=0-4' } });
+    expect(res.status).toBe(206);
+    expect(res.headers.get('content-type')).toBe('video/mp4');
+    expect(res.headers.get('content-range')).toBe('bytes 0-4/100');
+    expect(await res.text()).toBe('VIDEO');
+    expect(seen).toContain('https://cdn.example.com/workout-videos/v.mp4 range=bytes=0-4');
+    const thumb = await call('/api/hevy/workout-media?workout=abc12345-0000&i=1&thumb=1', { headers: { cookie: s } });
+    expect(thumb.headers.get('content-type')).toBe('image/jpeg');
+  });
+
+  test('refuses anything else', async () => {
+    vi.stubGlobal('fetch', hevy([
+      { type: 'image', url: 'https://cdn.example.com/workout-videos/v.jpg' },
+      { type: 'video', url: 'http://cdn.example.com/workout-videos/v.mp4' },
+      { type: 'video', url: 'https://cdn.example.com/page.html' },
+    ]));
+    expect((await call('/api/hevy/workout-media?workout=abc12345-0000&i=0')).status).toBe(401); // not signed in
+    const s = await signIn();
+    const get = async (q: string) => (await call(`/api/hevy/workout-media?${q}`, { headers: { cookie: s } })).status;
+    expect(await get('workout=../../evil&i=0')).toBe(400);
+    expect(await get('workout=abc12345-0000&i=-1')).toBe(400);
+    expect(await get('workout=abc12345-0000&url=https://evil.example')).toBe(404); // a URL from the browser is ignored; media 0 is an image
+    expect(await get('workout=abc12345-0000&i=1')).toBe(404); // not https
+    expect(await get('workout=abc12345-0000&i=2')).toBe(415); // not a video
+    expect(await get('workout=other-000000&i=0')).toBe(404); // not found at Hevy
+  });
+
+  test('the security policy allows the pose model and local videos, nothing more', async () => {
+    const csp = (await call('/')).headers.get('content-security-policy')!;
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(csp).not.toContain("'unsafe-eval'");
+    expect(csp).toContain("media-src 'self' blob:");
+    expect(csp).toContain("connect-src 'self';");
+  });
+});

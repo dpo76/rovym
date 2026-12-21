@@ -91,3 +91,26 @@ button { font: inherit; }
 .cta .primary, .cta .secondary { flex: 1 1 200px; }
 .features { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 14px; font-size: 15px; line-height: 1.45; }
 .landing .fine { text-align: left; }
+
+/* form check */
+.form-pick { flex: 1; padding: 4px 24px 32px; display: flex; flex-direction: column; gap: 22px; }
+.form-h { font-size: 13px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 10px; text-transform: uppercase; }
+.form-pick .seg { width: fit-content; }
+.form-pick .seg button { min-width: 110px; min-height: 44px; font-size: 15px; }
+.file-pick { position: relative; }
+.file-pick:focus-within { outline: 2px solid var(--fg); outline-offset: 3px; }
+.fine.left { text-align: left; margin: 10px 0 0; }
+.form-error { margin: 0; padding: 12px 14px; border-radius: 12px; background: #3a2418; color: #FFD2B8; font-size: 14px; line-height: 1.45; }
+.vid-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.vid { width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 14px; border: 1px solid var(--track); background: transparent; color: var(--fg); text-align: left; cursor: pointer; min-height: 64px; }
+.vid img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; background: var(--track); flex: none; }
+.vid > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.vid b { font-size: 15px; }
+.player { position: relative; margin: 0 auto 10px; border-radius: 16px; overflow: hidden; background: #000; max-width: calc(100% - 48px); }
+.player video, .player canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.player video { object-fit: fill; }
+.player canvas { pointer-events: none; }
+.reps { display: flex; gap: 6px; padding: 0 24px 12px; overflow-x: auto; }
+.rep-chip { flex: none; border: 1px solid var(--track); background: transparent; color: var(--fg); border-radius: 999px; padding: 6px 12px; font-size: 13px; min-height: 36px; cursor: pointer; }
+.form-deck .viewport { min-height: 360px; }
+.bottom .secondary { margin-bottom: 4px; }

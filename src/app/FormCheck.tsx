@@ -1,0 +1,349 @@
+import { useEffect, useRef, useState } from 'react';
+import { analyzeForm, FILMING_TIPS } from '../form/analyze';
+import { synthTrack } from '../form/synth';
+import { FormVideoError, MAX_SECONDS, readPoses, warmUp } from '../form/pose';
+import { P, type FormCard, type FormResult, type Lift, type PoseTrack } from '../form/types';
+import { listWorkoutVideos, NotConnected, workoutVideoUrl, type WorkoutVideo } from './data';
+import { Logo } from './Logo';
+import { C, TONE } from './theme';
+
+type Phase =
+  | { k: 'pick' }
+  | { k: 'reading'; pct: number; label: string }
+  | { k: 'result'; result: FormResult; track: PoseTrack; src: string | null }
+  | { k: 'error'; message: string };
+
+export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
+  const [lift, setLift] = useState<Lift>(demo ?? 'squat');
+  const [phase, setPhase] = useState<Phase>({ k: 'pick' });
+  const [videos, setVideos] = useState<WorkoutVideo[] | null>(null);
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const [videosFailed, setVideosFailed] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+  const objectUrl = useRef<string | null>(null);
+
+  // Demo: a simulated lifter, no video needed.
+  useEffect(() => {
+    if (!demo) return;
+    const track = synthTrack(demo === 'squat'
+      ? { lift: 'squat', reps: 5, depth: (r) => (r >= 3 ? -13 : 7), lastRepSlowdown: 1.8, noise: 0.002, seed: 4 }
+      : { lift: 'deadlift', reps: 4, hipsFirst: 15, noise: 0.002, seed: 9 });
+    setPhase({ k: 'result', result: analyzeForm(track, demo), track, src: null });
+  }, [demo]);
+
+  useEffect(() => {
+    if (demo) return;
+    warmUp();
+    listWorkoutVideos()
+      .then((v) => { setConnected(true); setVideos(v); })
+      .catch((e) => {
+        if (e instanceof NotConnected) { setConnected(false); return; }
+        setConnected(true); setVideosFailed(true); setVideos([]);
+      });
+  }, [demo]);
+
+  useEffect(() => () => { abort.current?.abort(); if (objectUrl.current) URL.revokeObjectURL(objectUrl.current); }, []);
+
+  async function check(src: string) {
+    abort.current?.abort();
+    const ctl = new AbortController();
+    abort.current = ctl;
+    setPhase({ k: 'reading', pct: 0, label: 'Getting ready' });
+    try {
+      const { track } = await readPoses(src, (pct, label) => setPhase({ k: 'reading', pct, label }), ctl.signal);
+      setPhase({ k: 'result', result: analyzeForm(track, lift), track, src });
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') { setPhase({ k: 'pick' }); return; }
+      setPhase({ k: 'error', message: e instanceof FormVideoError ? e.message : 'Something went wrong reading this video. Try another file.' });
+    }
+  }
+
+  function pickFile(f: File | undefined) {
+    if (!f) return;
+    if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+    objectUrl.current = URL.createObjectURL(f);
+    void check(objectUrl.current);
+  }
+
+  const back = demo ? '/' : '/app';
+
+  if (phase.k === 'reading') {
+    return (
+      <div className="screen center-screen" aria-busy="true">
+        <div className="stripe" aria-hidden="true" />
+        <h1 className="wordmark big"><Logo height={28} /></h1>
+        <p className="lead" aria-live="polite">{phase.label}…</p>
+        <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(phase.pct * 100)}>
+          <div style={{ width: `${Math.round(phase.pct * 100)}%` }} />
+        </div>
+        <p className="fine">Your video is checked here on your device. It isn’t uploaded or stored.</p>
+        <button className="link-small" onClick={() => abort.current?.abort()}>Cancel</button>
+      </div>
+    );
+  }
+
+  if (phase.k === 'result') {
+    return <FormResultView result={phase.result} track={phase.track} src={phase.src} demo={!!demo} onAgain={() => setPhase({ k: 'pick' })} />;
+  }
+
+  return (
+    <div className="screen">
+      <div className="stripe" aria-hidden="true" />
+      <header className="top">
+        <div>
+          <a className="wordmark" href={back} aria-label="ROVYM home"><Logo height={15} /></a>
+          <h1 className="title">Form check</h1>
+          <p className="range-dates">Rep-by-rep coaching from a video of your set.</p>
+        </div>
+      </header>
+
+      <main className="form-pick">
+        {phase.k === 'error' && <p className="form-error" role="alert">{phase.message}</p>}
+
+        <section aria-labelledby="lift-h">
+          <h2 id="lift-h" className="form-h">1. The lift</h2>
+          <div className="seg" role="radiogroup" aria-label="Lift">
+            {(['squat', 'deadlift'] as Lift[]).map((l) => (
+              <button key={l} role="radio" aria-checked={lift === l} onClick={() => setLift(l)}>{l === 'squat' ? 'Squat' : 'Deadlift'}</button>
+            ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="video-h">
+          <h2 id="video-h" className="form-h">2. The video</h2>
+          <label className="primary file-pick">
+            Record or choose a video
+            <input type="file" accept="video/*" className="sr-only" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ''; }} />
+          </label>
+          <p className="fine left">{FILMING_TIPS} One set, under {MAX_SECONDS} seconds.</p>
+        </section>
+
+        {connected && (
+          <section aria-labelledby="hevy-h">
+            <h2 id="hevy-h" className="form-h">Or use a video from Hevy</h2>
+            {videos === null ? <p className="fine left">Looking for videos in your workouts…</p>
+              : videosFailed ? <p className="fine left">Couldn’t load your Hevy workouts just now.</p>
+              : videos.length === 0 ? <p className="fine left">None of your recent Hevy workouts have a video attached.</p>
+              : (
+                <ul className="vid-list">
+                  {videos.slice(0, 12).map((v) => (
+                    <li key={`${v.workoutId}-${v.index}`}>
+                      <button className="vid" onClick={() => void check(workoutVideoUrl(v))}>
+                        <img src={workoutVideoUrl(v, true)} alt="" loading="lazy" width={64} height={64} />
+                        <span>
+                          <b>{v.title}</b>
+                          <span className="muted small">{new Date(v.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · {v.exercises.slice(0, 2).join(', ')}{v.exercises.length > 2 ? '…' : ''}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+          </section>
+        )}
+        {connected === false && <p className="fine left">Connect Hevy on the <a href="/">home page</a> to pick from videos already in your workouts.</p>}
+
+        <p className="fine left">Your video is checked on this device and is never uploaded or stored. Form cues only: if something hurts, stop and see a professional.</p>
+        <a className="link-small" href={`/form?demo=${lift}`}>See a sample {lift} check</a>
+      </main>
+    </div>
+  );
+}
+
+function FormResultView({ result, track, src, demo, onAgain }: { result: FormResult; track: PoseTrack; src: string | null; demo: boolean; onAgain: () => void }) {
+  const [i, setI] = useState(0);
+  const [focus, setFocus] = useState<FormCard | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const startX = useRef<number | null>(null);
+  const clock = useRef(0);
+  const n = result.cards.length;
+  const go = (k: number) => setI(Math.max(0, Math.min(n - 1, k)));
+  const duration = track.frames.length ? track.frames[track.frames.length - 1].t : 0;
+
+  const seekTo = (t: number) => {
+    clock.current = t;
+    const v = videoRef.current;
+    if (v) { v.pause(); v.currentTime = t; }
+  };
+
+  // Draw the skeleton for the current moment over the video (or on its own, for the demo).
+  useEffect(() => {
+    let raf = 0, last = performance.now();
+    const draw = () => {
+      const now = performance.now();
+      const v = videoRef.current;
+      if (v) clock.current = v.currentTime;
+      else { clock.current = (clock.current + (now - last) / 1000) % Math.max(0.1, duration); }
+      last = now;
+      const cv = canvasRef.current;
+      if (cv) drawSkeleton(cv, track, clock.current, result.side, !v);
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [track, result.side, duration]);
+
+  const aspect = track.width / track.height;
+  const card = result.cards[i];
+
+  return (
+    <div className="screen">
+      <div className="stripe" aria-hidden="true" />
+      <header className="top">
+        <div>
+          <a className="wordmark" href={demo ? '/' : '/app'} aria-label="ROVYM home"><Logo height={15} /></a>
+          <h1 className="title">{result.lift === 'squat' ? 'Squat' : 'Deadlift'} form check</h1>
+          <span className="range-dates">{result.ok ? `${result.reps.length} rep${result.reps.length === 1 ? '' : 's'} found` : "Couldn't judge this one"}{demo ? ' · sample' : ''}</span>
+        </div>
+        <div className="top-right">
+          <div className="count" aria-live="polite">{i + 1} of {n}</div>
+          <button className="link-small" onClick={demo ? () => { window.location.href = '/form'; } : onAgain}>{demo ? 'Try your own' : 'Check another'}</button>
+        </div>
+      </header>
+
+      <div className="player" style={{ width: `min(100% - 48px, ${(42 * aspect).toFixed(2)}dvh)`, aspectRatio: `${track.width} / ${track.height}` }}>
+        {src && <video ref={videoRef} src={src} playsInline muted controls preload="auto" aria-label="Your set" />}
+        <canvas ref={canvasRef} aria-hidden="true" />
+      </div>
+      {result.ok && (
+        <div className="reps" role="group" aria-label="Jump to a rep">
+          {result.reps.map((r) => (
+            <button key={r.rep} className="rep-chip" onClick={() => seekTo(r.bottom)}>Rep {r.rep}</button>
+          ))}
+        </div>
+      )}
+
+      <main className="deck form-deck">
+        <div
+          className="viewport"
+          role="region"
+          aria-roledescription="carousel"
+          aria-label="Form verdicts. Swipe, or use the arrow keys."
+          tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'ArrowRight') go(i + 1); if (e.key === 'ArrowLeft') go(i - 1); }}
+          onPointerDown={(e) => { startX.current = e.clientX; }}
+          onPointerUp={(e) => {
+            if (startX.current == null) return;
+            const dx = e.clientX - startX.current; startX.current = null;
+            if (dx < -40) go(i + 1); else if (dx > 40) go(i - 1);
+          }}
+        >
+          <div className="track" style={{ transform: `translateX(${-i * 100}%)` }}>
+            {result.cards.map((c, k) => (
+              <FormCardView key={c.id} card={c} hidden={k !== i} focused={focus?.id === c.id} onShow={() => { if (c.at) { setFocus(c); seekTo(c.at.t); } }} />
+            ))}
+          </div>
+        </div>
+        {n > 1 && (
+          <nav className="controls" aria-label="Verdict navigation">
+            <button className="round" onClick={() => go(i - 1)} disabled={i === 0} aria-label="Previous verdict">←</button>
+            <div className="dots">
+              {result.cards.map((c, k) => (
+                <button key={c.id} className="dot-hit" onClick={() => go(k)} aria-label={`Verdict ${k + 1}: ${c.area.toLowerCase()}`} aria-current={k === i}>
+                  <span className="dot" style={{ width: k === i ? 18 : 6, background: k === i ? C.volt : '#3A453E' }} />
+                </button>
+              ))}
+            </div>
+            <button className="round" onClick={() => go(i + 1)} disabled={i === n - 1} aria-label="Next verdict">→</button>
+          </nav>
+        )}
+      </main>
+
+      <footer className="bottom">
+        {!result.ok && <button className="primary" onClick={demo ? () => { window.location.href = '/form'; } : onAgain}>Try another video</button>}
+        <div className="fine">
+          {result.ok ? 'Angles are estimates from a 2D video, give or take about 5°. ' : ''}
+          {result.lift === 'deadlift' && result.ok ? 'ROVYM can’t see the curve of your spine from joint points, so it doesn’t judge back rounding. ' : ''}
+          {demo ? 'Sample: a simulated lifter, not a real video.' : 'Your video stayed on this device.'}
+          {card?.tone === 'watch' ? ' Form cues only: if something hurts, stop and see a professional.' : ''}
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+function FormCardView({ card, hidden, focused, onShow }: { card: FormCard; hidden: boolean; focused: boolean; onShow: () => void }) {
+  const color = TONE[card.tone];
+  return (
+    <article className="card" aria-hidden={hidden} inert={hidden}>
+      <div className="card-head">
+        <span className="tag" style={{ background: color }}>{card.tag}</span>
+        <span className="area">{card.area}</span>
+      </div>
+      <h2 className="verdict">{card.head} {card.hi && <span style={{ color }}>{card.hi}</span>}</h2>
+      <ul className="evidence">
+        {card.evidence.map((e, k) => <li key={k}><b>{e.b}</b> <span className="muted">{e.t}</span></li>)}
+      </ul>
+      <div className="try">
+        <div className="try-label" style={{ color }}>{card.tryLabel}</div>
+        <div className="try-text">{card.tryText}</div>
+        {card.at && (
+          <button className="secondary" onClick={onShow} tabIndex={hidden ? -1 : 0}>
+            {focused ? 'Showing' : 'Show me'} · rep {card.at.rep}
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+const BONES: [number, number][] = [
+  [P.lShoulder, P.rShoulder], [P.lHip, P.rHip],
+  [P.lShoulder, P.lElbow], [P.lElbow, P.lWrist], [P.lShoulder, P.lHip], [P.lHip, P.lKnee], [P.lKnee, P.lAnkle], [P.lAnkle, P.lHeel], [P.lHeel, P.lToe], [P.lAnkle, P.lToe],
+  [P.rShoulder, P.rElbow], [P.rElbow, P.rWrist], [P.rShoulder, P.rHip], [P.rHip, P.rKnee], [P.rKnee, P.rAnkle], [P.rAnkle, P.rHeel], [P.rHeel, P.rToe], [P.rAnkle, P.rToe],
+];
+const LEFT = new Set<number>([P.lShoulder, P.lElbow, P.lWrist, P.lHip, P.lKnee, P.lAnkle, P.lHeel, P.lToe]);
+
+function drawSkeleton(cv: HTMLCanvasElement, track: PoseTrack, t: number, side: 'left' | 'right', solo: boolean) {
+  const r = cv.getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const g = cv.getContext('2d');
+  if (!g) return;
+  g.clearRect(0, 0, w, h);
+  if (solo) {
+    g.fillStyle = C.card;
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = C.track;
+    g.lineWidth = 2 * dpr;
+    g.beginPath(); g.moveTo(0, h * 0.905); g.lineTo(w, h * 0.905); g.stroke();
+  }
+  const f = nearest(track, t);
+  if (!f?.pts) return;
+  const near = (i: number) => (side === 'left') === LEFT.has(i);
+  for (const pass of [false, true]) {
+    for (const [a, b] of BONES) {
+      const isNear = near(a) && near(b);
+      if (isNear !== pass) continue;
+      const p = f.pts[a], q = f.pts[b];
+      if (!p || !q || p.v < 0.35 || q.v < 0.35) continue;
+      g.strokeStyle = isNear ? C.volt : 'rgba(242,245,240,0.45)';
+      g.lineWidth = (isNear ? 5 : 3) * dpr;
+      g.lineCap = 'round';
+      g.beginPath(); g.moveTo(p.x * w, p.y * h); g.lineTo(q.x * w, q.y * h); g.stroke();
+    }
+  }
+  for (const i of [P.lShoulder, P.rShoulder, P.lHip, P.rHip, P.lKnee, P.rKnee, P.lAnkle, P.rAnkle, P.lWrist, P.rWrist]) {
+    const p = f.pts[i];
+    if (!p || p.v < 0.35 || !near(i)) continue;
+    g.fillStyle = C.bg;
+    g.strokeStyle = C.volt;
+    g.lineWidth = 3 * dpr;
+    g.beginPath(); g.arc(p.x * w, p.y * h, 6 * dpr, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  if (solo) {
+    const nose = f.pts[P.nose];
+    if (nose && nose.v > 0.35) { g.fillStyle = C.fg; g.beginPath(); g.arc(nose.x * w, nose.y * h, 14 * dpr, 0, Math.PI * 2); g.fill(); }
+  }
+}
+
+function nearest(track: PoseTrack, t: number) {
+  const fr = track.frames;
+  if (!fr.length) return null;
+  let lo = 0, hi = fr.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (fr[m].t < t) lo = m; else hi = m; }
+  return Math.abs(fr[lo].t - t) <= Math.abs(fr[hi].t - t) ? fr[lo] : fr[hi];
+}
+

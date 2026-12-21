@@ -99,3 +99,28 @@ export async function createRoutine(routine: unknown): Promise<{ ok: true; title
 export async function disconnect(): Promise<void> {
   await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
 }
+
+export interface WorkoutVideo {
+  workoutId: string;
+  index: number;
+  title: string;
+  date: string;
+  exercises: string[];
+}
+
+/** Videos attached to the user's recent Hevy workouts (newest first). */
+export async function listWorkoutVideos(): Promise<WorkoutVideo[]> {
+  const me = await fetch('/api/me', { credentials: 'same-origin' }).then((r) => r.json()) as { connected: boolean };
+  if (!me.connected) throw new NotConnected('Not connected to Hevy.');
+  const workouts = await pages<HevyWorkout>('workouts', 'workouts', 10, 5);
+  const out: WorkoutVideo[] = [];
+  for (const w of workouts) {
+    (w.media ?? []).forEach((m, index) => {
+      if (m.type === 'video') out.push({ workoutId: w.id, index, title: w.title, date: w.start_time, exercises: w.exercises.map((e) => e.title) });
+    });
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export const workoutVideoUrl = (v: WorkoutVideo, thumb = false) =>
+  `/api/hevy/workout-media?workout=${encodeURIComponent(v.workoutId)}&i=${v.index}${thumb ? '&thumb=1' : ''}`;

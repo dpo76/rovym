@@ -32,11 +32,13 @@ const MAX_BODY = 16 * 1024;
 const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy': [
     "default-src 'none'",
-    "script-src 'self'",
+    // 'wasm-unsafe-eval' lets the in-browser form check run its WebAssembly pose model. It does not allow JavaScript eval.
+    "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self'",
     "font-src 'self' data:",
     "img-src 'self' data: blob:",
     "connect-src 'self'",
+    "media-src 'self' blob:",
     "manifest-src 'self'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -70,6 +72,7 @@ async function route(req: Request, env: Env): Promise<Response> {
       if (url.pathname === '/auth/callback') return await callback(req, env, url);
       if (url.pathname === '/auth/logout' && req.method === 'POST') return logout(req, env);
       if (url.pathname === '/api/me') return await me(req, env);
+      if (url.pathname === '/api/hevy/workout-media' && req.method === 'GET') return await workoutMedia(req, env, url);
       if (url.pathname.startsWith('/api/hevy/') && req.method === 'GET') return await proxyRead(req, env, url);
       if (url.pathname === '/api/routines' && req.method === 'POST') return await createRoutine(req, env);
       if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return json({ error: 'not_found' }, 404);
@@ -173,6 +176,40 @@ async function proxyRead(req: Request, env: Env, url: URL): Promise<Response> {
     status: res.status,
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...(res.headers.get('retry-after') ? { 'retry-after': res.headers.get('retry-after')! } : {}) },
   });
+}
+
+// Streams a video (or its thumbnail) that Hevy lists on one of the signed-in user's own workouts.
+// The URL is never taken from the browser: ROVYM asks Hevy for the workout and uses the media it returns,
+// so this can't be used to fetch anything else.
+async function workoutMedia(req: Request, env: Env, url: URL): Promise<Response> {
+  const workout = url.searchParams.get('workout') ?? '';
+  const index = Number(url.searchParams.get('i') ?? '0');
+  const thumb = url.searchParams.get('thumb') === '1';
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(workout) || !Number.isInteger(index) || index < 0 || index > 9) return json({ error: 'bad_request' }, 400);
+  const s = await readSession(req, env);
+  if (!s) return json({ error: 'not_connected' }, 401);
+  if (s.x <= Date.now()) return json({ error: 'expired' }, 401);
+
+  const w = await fetch(`${HEVY_API}/v1/workouts/${workout}`, { headers: { authorization: `Bearer ${s.a}`, accept: 'application/json' } });
+  if (!w.ok) return json({ error: 'not_found' }, w.status === 401 ? 401 : 404);
+  const body = (await w.json().catch(() => null)) as { media?: { type?: string; url?: string; thumbnail_url?: string }[] } | null;
+  const media = body?.media?.[index];
+  const target = thumb ? media?.thumbnail_url : media?.url;
+  if (!media || media.type !== 'video' || !target) return json({ error: 'not_found' }, 404);
+  let mediaUrl: URL;
+  try { mediaUrl = new URL(target); } catch { return json({ error: 'not_found' }, 404); }
+  if (mediaUrl.protocol !== 'https:') return json({ error: 'not_found' }, 404);
+
+  // Pass through byte ranges so the video can seek.
+  const range = req.headers.get('range');
+  const upstream = await fetch(mediaUrl.toString(), { headers: range && /^bytes=\d*-\d*$/.test(range) ? { range } : {}, redirect: 'follow' });
+  if (!(upstream.ok || upstream.status === 206)) return json({ error: 'media_unavailable' }, 502);
+  const type = upstream.headers.get('content-type') ?? '';
+  const allowed = thumb ? /^image\/(jpeg|png|webp)$/ : /^(video\/(mp4|quicktime|webm)|application\/octet-stream)$/;
+  if (!allowed.test(type.split(';')[0].trim())) return json({ error: 'unsupported_media' }, 415);
+  const h = new Headers({ 'content-type': thumb ? type : type.startsWith('video/') ? type : 'video/mp4', 'cache-control': 'private, no-store' });
+  for (const k of ['content-length', 'content-range', 'accept-ranges']) { const v = upstream.headers.get(k); if (v) h.set(k, v); }
+  return new Response(upstream.body, { status: upstream.status, headers: h });
 }
 
 async function createRoutine(req: Request, env: Env): Promise<Response> {

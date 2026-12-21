@@ -1,9 +1,11 @@
 {
   "name": "rovym",
   "version": "1.0.0",
-  "description": "ROVYM \u2014 an AI lifting coach for Hevy. Strength, understood.",
+  "description": "ROVYM — an AI lifting coach for Hevy. Strength, understood.",
   "scripts": {
+    "predev": "node scripts/copy-mediapipe.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-mediapipe.mjs",
     "build": "vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p .",
@@ -26,6 +28,7 @@
   "dependencies": {
     "@fontsource/geist": "^5.3.1",
     "@fontsource/inter": "^5.3.2",
+    "@mediapipe/tasks-vision": "^0.10.35",
     "html-to-image": "^1.11.13",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

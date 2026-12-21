@@ -24,6 +24,8 @@ export interface HevyWorkout {
   end_time: string;
   routine_id?: string | null;
   exercises: HevyExercise[];
+  /** images and videos attached to the workout */
+  media?: { type: 'image' | 'video'; url: string; thumbnail_url?: string }[];
 }
 
 export interface HevyTemplate {
