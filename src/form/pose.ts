@@ -13,7 +13,7 @@ export const MAX_SECONDS = 90;
 export class FormVideoError extends Error {}
 
 type Landmarker = {
-  detectForVideo(v: HTMLVideoElement, ms: number): { landmarks: { x: number; y: number; z: number; visibility?: number }[][] };
+  detectForVideo(v: HTMLVideoElement | ImageData, ms: number): { landmarks: { x: number; y: number; z: number; visibility?: number }[][] };
   close(): void;
 };
 
@@ -63,13 +63,14 @@ export async function readPoses(
   if (duration > MAX_SECONDS) throw new FormVideoError(`Trim the video to one set, under ${MAX_SECONDS} seconds.`);
   if (!video.videoWidth || !video.videoHeight) throw new FormVideoError('The video has no picture.');
 
-  // Graphics-accelerated tracking first; if this device can't run it, start again on the main processor.
+  // Graphics-accelerated tracking first. If this device can't run it (no WebGL), start again on the main
+  // processor, handing the model plain pixels copied from each frame.
   let lastError: unknown;
-  for (const delegate of ['GPU', 'CPU'] as const) {
+  for (const [delegate, pixels] of [['GPU', false], ['CPU', true]] as const) {
     let pose: Landmarker;
     try { pose = await landmarker(delegate); } catch (e) { if (e instanceof FormVideoError) throw e; lastError = e; continue; }
     try {
-      const frames = await track(video, pose, duration, onProgress, signal);
+      const frames = await track(video, pose, duration, onProgress, signal, pixels);
       onProgress(1, 'Checking your form');
       return { track: { frames, width: video.videoWidth, height: video.videoHeight }, video };
     } catch (e) {
@@ -82,8 +83,13 @@ export async function readPoses(
   throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
-async function track(video: HTMLVideoElement, pose: Landmarker, duration: number, onProgress: (pct: number, label: string) => void, signal?: AbortSignal): Promise<PoseFrame[]> {
+async function track(video: HTMLVideoElement, pose: Landmarker, duration: number, onProgress: (pct: number, label: string) => void, signal: AbortSignal | undefined, pixels: boolean): Promise<PoseFrame[]> {
   const frames: PoseFrame[] = [];
+  // For the pixel path: frames scaled to at most 640 px wide (the model works at 256 px anyway).
+  const scale = Math.min(1, 640 / video.videoWidth);
+  const canvas = pixels ? document.createElement('canvas') : null;
+  const g = canvas?.getContext('2d', { willReadFrequently: true }) ?? null;
+  if (canvas) { canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale); }
   const step = 1 / SAMPLE_FPS;
   const total = Math.floor(duration / step) + 1;
   // Timestamps must keep increasing across runs of the same landmarker.
@@ -92,7 +98,9 @@ async function track(video: HTMLVideoElement, pose: Landmarker, duration: number
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const t = Math.min(i * step, duration - 0.001);
     await seek(video, t);
-    const out = pose.detectForVideo(video, base + Math.round(t * 1000) + i);
+    let input: HTMLVideoElement | ImageData = video;
+    if (canvas && g) { g.drawImage(video, 0, 0, canvas.width, canvas.height); input = g.getImageData(0, 0, canvas.width, canvas.height); }
+    const out = pose.detectForVideo(input, base + Math.round(t * 1000) + i);
     lastStamp = Math.max(lastStamp, base + Math.round(t * 1000) + i);
     const lm = out.landmarks[0];
     frames.push({ t, pts: lm ? lm.map((p) => ({ x: p.x, y: p.y, v: p.visibility ?? 1 })) : null });
