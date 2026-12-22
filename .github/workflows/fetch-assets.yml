@@ -1,0 +1,34 @@
+# One-off: fetches the pose model and public-domain test videos into this branch.
+name: Fetch assets
+on:
+  push:
+    branches: [fetch-assets]
+    paths: [.github/workflows/fetch-assets.yml]
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download
+        run: |
+          set -euo pipefail
+          mkdir -p assets/models assets/videos
+          base=https://storage.googleapis.com/mediapipe-models/pose_landmarker
+          curl -fsSL -o assets/models/pose_landmarker_lite.task "$base/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
+          curl -fsSL -o assets/models/pose_landmarker_full.task "$base/pose_landmarker_full/float16/latest/pose_landmarker_full.task"
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          for id in 548426 548431 548443; do
+            ffmpeg -loglevel error -y -i "https://www.dvidshub.net/video/$id.m3u8" -vf "scale=-2:720" -c:v libx264 -preset veryfast -crf 26 -an "assets/videos/dvids-$id.mp4" || echo "video $id failed"
+          done
+          ls -la assets/models assets/videos
+          sha256sum assets/models/* assets/videos/* > assets/SHA256SUMS
+          cat assets/SHA256SUMS
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add assets
+          git commit -m "Fetched pose models and DVIDS public-domain test videos"
+          git push
