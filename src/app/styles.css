@@ -116,3 +116,5 @@ button { font: inherit; }
 .bottom .secondary { margin-bottom: 4px; }
 .sample-row { display: flex; gap: 10px; }
 .sample-row .secondary { flex: 1; min-height: 46px; font-size: 14px; }
+.form-error details { margin-top: 8px; font-size: 12px; opacity: .85; }
+.form-error code { display: block; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }

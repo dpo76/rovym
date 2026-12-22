@@ -11,7 +11,7 @@ type Phase =
   | { k: 'pick' }
   | { k: 'reading'; pct: number; label: string }
   | { k: 'result'; result: FormResult; track: PoseTrack; src: string | null; credit?: string }
-  | { k: 'error'; message: string };
+  | { k: 'error'; message: string; detail?: string };
 
 export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
   const [lift, setLift] = useState<Lift>(demo ?? 'squat');
@@ -54,7 +54,10 @@ export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
       setPhase({ k: 'result', result: analyzeForm(track, as), track, src, credit });
     } catch (e) {
       if ((e as Error).name === 'AbortError') { setPhase({ k: 'pick' }); return; }
-      setPhase({ k: 'error', message: e instanceof FormVideoError ? e.message : 'Something went wrong reading this video. Try another file.' });
+      console.error('ROVYM form check failed', e);
+      setPhase(e instanceof FormVideoError
+        ? { k: 'error', message: e.message }
+        : { k: 'error', message: 'Something went wrong reading this video. Try another file.', detail: String((e as Error)?.message ?? e).slice(0, 300) });
     }
   }
 
@@ -98,7 +101,12 @@ export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
       </header>
 
       <main className="form-pick">
-        {phase.k === 'error' && <p className="form-error" role="alert">{phase.message}</p>}
+        {phase.k === 'error' && (
+          <div className="form-error" role="alert">
+            {phase.message}
+            {phase.detail && <details><summary>Technical details</summary><code>{phase.detail}</code></details>}
+          </div>
+        )}
 
         <section aria-labelledby="lift-h">
           <h2 id="lift-h" className="form-h">1. The lift</h2>

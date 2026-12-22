@@ -17,34 +17,33 @@ type Landmarker = {
   close(): void;
 };
 
-let cached: Promise<Landmarker> | null = null;
+const cached: Partial<Record<'GPU' | 'CPU', Promise<Landmarker>>> = {};
 
-async function landmarker(): Promise<Landmarker> {
-  if (!cached) {
-    cached = (async () => {
+async function landmarker(delegate: 'GPU' | 'CPU'): Promise<Landmarker> {
+  if (!cached[delegate]) {
+    const p = (async () => {
       const head = await fetch(MODEL_URL, { method: 'HEAD' }).catch(() => null);
       if (!head?.ok) throw new FormVideoError("Form check isn't switched on yet. The body-tracking model hasn't been added to ROVYM.");
       const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision');
       const files = await FilesetResolver.forVisionTasks(WASM_BASE);
-      const make = (delegate: 'GPU' | 'CPU') => PoseLandmarker.createFromOptions(files, {
+      return (await PoseLandmarker.createFromOptions(files, {
         baseOptions: { modelAssetPath: MODEL_URL, delegate },
         runningMode: 'VIDEO',
         numPoses: 1,
         minPoseDetectionConfidence: 0.5,
         minPosePresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
-      });
-      // Some phones can't run the GPU path; fall back to the CPU.
-      return (await make('GPU').catch(() => make('CPU'))) as unknown as Landmarker;
+      })) as unknown as Landmarker;
     })();
-    cached.catch(() => { cached = null; });
+    cached[delegate] = p;
+    p.catch(() => { delete cached[delegate]; });
   }
-  return cached;
+  return cached[delegate]!;
 }
 
 /** Start loading the model early (e.g. when the form screen opens). */
 export function warmUp() {
-  landmarker().catch(() => undefined);
+  landmarker('GPU').catch(() => undefined);
 }
 
 export async function readPoses(
@@ -64,22 +63,45 @@ export async function readPoses(
   if (duration > MAX_SECONDS) throw new FormVideoError(`Trim the video to one set, under ${MAX_SECONDS} seconds.`);
   if (!video.videoWidth || !video.videoHeight) throw new FormVideoError('The video has no picture.');
 
-  const pose = await landmarker();
+  // Graphics-accelerated tracking first; if this device can't run it, start again on the main processor.
+  let lastError: unknown;
+  for (const delegate of ['GPU', 'CPU'] as const) {
+    let pose: Landmarker;
+    try { pose = await landmarker(delegate); } catch (e) { if (e instanceof FormVideoError) throw e; lastError = e; continue; }
+    try {
+      const frames = await track(video, pose, duration, onProgress, signal);
+      onProgress(1, 'Checking your form');
+      return { track: { frames, width: video.videoWidth, height: video.videoHeight }, video };
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e;
+      lastError = e;
+      try { pose.close(); } catch { /* already gone */ }
+      delete cached[delegate];
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+async function track(video: HTMLVideoElement, pose: Landmarker, duration: number, onProgress: (pct: number, label: string) => void, signal?: AbortSignal): Promise<PoseFrame[]> {
   const frames: PoseFrame[] = [];
   const step = 1 / SAMPLE_FPS;
   const total = Math.floor(duration / step) + 1;
+  // Timestamps must keep increasing across runs of the same landmarker.
+  const base = (lastStamp += 1000);
   for (let i = 0; i < total; i++) {
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const t = Math.min(i * step, duration - 0.001);
     await seek(video, t);
-    const out = pose.detectForVideo(video, Math.round(t * 1000) + i); // timestamps must keep increasing
+    const out = pose.detectForVideo(video, base + Math.round(t * 1000) + i);
+    lastStamp = Math.max(lastStamp, base + Math.round(t * 1000) + i);
     const lm = out.landmarks[0];
     frames.push({ t, pts: lm ? lm.map((p) => ({ x: p.x, y: p.y, v: p.visibility ?? 1 })) : null });
     if (i % 3 === 0) onProgress((i + 1) / total, 'Finding your joints');
   }
-  onProgress(1, 'Checking your form');
-  return { track: { frames, width: video.videoWidth, height: video.videoHeight }, video };
+  return frames;
 }
+
+let lastStamp = 0;
 
 function seek(v: HTMLVideoElement, t: number): Promise<void> {
   return new Promise((resolve) => {
