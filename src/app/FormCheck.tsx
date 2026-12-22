@@ -71,18 +71,7 @@ export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
   const back = demo ? '/' : '/app';
 
   if (phase.k === 'reading') {
-    return (
-      <div className="screen center-screen" aria-busy="true">
-        <div className="stripe" aria-hidden="true" />
-        <h1 className="wordmark big"><Logo height={28} /></h1>
-        <p className="lead" aria-live="polite">{phase.label}…</p>
-        <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(phase.pct * 100)}>
-          <div style={{ width: `${Math.round(phase.pct * 100)}%` }} />
-        </div>
-        <p className="fine">Your video is checked here on your device. It isn’t uploaded or stored.</p>
-        <button className="link-small" onClick={() => abort.current?.abort()}>Cancel</button>
-      </div>
-    );
+    return <Reading pct={phase.pct} label={phase.label} onCancel={() => abort.current?.abort()} />;
   }
 
   if (phase.k === 'result') {
@@ -168,6 +157,29 @@ export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
 }
 
 const SAMPLE_CREDIT = 'Video: U.S. Marine Corps, via DVIDS (public domain). No endorsement implied.';
+
+function Reading({ pct, label, onCancel }: { pct: number; label: string; onCancel: () => void }) {
+  // If nothing changes for a while, say so: slow beats looking frozen.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    const t = window.setTimeout(() => setSlow(true), 20000);
+    return () => window.clearTimeout(t);
+  }, [pct, label]);
+  return (
+    <div className="screen center-screen" aria-busy="true">
+      <div className="stripe" aria-hidden="true" />
+      <h1 className="wordmark big"><Logo height={28} /></h1>
+      <p className="lead" aria-live="polite">{label}…</p>
+      <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct * 100)}>
+        <div style={{ width: `${Math.round(pct * 100)}%` }} />
+      </div>
+      {slow && <p className="fine" role="status">This step is taking longer than usual. Big 4K videos are slow to read; a 1080p recording is much faster.</p>}
+      <p className="fine">Your video is checked here on your device. It isn’t uploaded or stored.</p>
+      <button className="link-small" onClick={onCancel}>Cancel</button>
+    </div>
+  );
+}
 
 function FormResultView({ result, track, src, credit, demo, onAgain }: { result: FormResult; track: PoseTrack; src: string | null; credit?: string; demo: boolean; onAgain: () => void }) {
   const [i, setI] = useState(0);
