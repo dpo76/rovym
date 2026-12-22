@@ -180,10 +180,13 @@ function FormResultView({ result, track, src, credit, demo, onAgain }: { result:
   const go = (k: number) => setI(Math.max(0, Math.min(n - 1, k)));
   const duration = track.frames.length ? track.frames[track.frames.length - 1].t : 0;
 
+  const playerRef = useRef<HTMLDivElement>(null);
   const seekTo = (t: number) => {
     clock.current = t;
     const v = videoRef.current;
     if (v) { v.pause(); v.currentTime = t; }
+    // Bring the video into view so the jump is visible on a phone.
+    playerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
 
   // Draw the skeleton for the current moment over the video (or on its own, for the demo).
@@ -221,7 +224,7 @@ function FormResultView({ result, track, src, credit, demo, onAgain }: { result:
         </div>
       </header>
 
-      <div className="player" style={{ width: `min(100% - 48px, ${(42 * aspect).toFixed(2)}dvh)`, aspectRatio: `${track.width} / ${track.height}` }}>
+      <div ref={playerRef} className="player" style={{ width: `min(100% - 48px, ${(42 * aspect).toFixed(2)}dvh)`, aspectRatio: `${track.width} / ${track.height}` }}>
         {src && <video ref={videoRef} src={src} playsInline muted controls preload="auto" aria-label="Your set" />}
         <canvas ref={canvasRef} aria-hidden="true" />
       </div>
@@ -298,9 +301,12 @@ function FormCardView({ card, hidden, focused, onShow }: { card: FormCard; hidde
         <div className="try-label" style={{ color }}>{card.tryLabel}</div>
         <div className="try-text">{card.tryText}</div>
         {card.at && (
-          <button className="secondary" onClick={onShow} tabIndex={hidden ? -1 : 0}>
-            {focused ? 'Showing' : 'Show me'} · rep {card.at.rep}
+          <button className="secondary" onClick={onShow} tabIndex={hidden ? -1 : 0} aria-describedby={focused ? `paused-${card.id}` : undefined}>
+            {card.tone === 'working' ? `See it in rep ${card.at.rep}` : `Show me rep ${card.at.rep}`}
           </button>
+        )}
+        {card.at && focused && (
+          <div className="paused-note" id={`paused-${card.id}`} role="status">Video paused at that moment, above. Press play to watch from there.</div>
         )}
       </div>
     </article>

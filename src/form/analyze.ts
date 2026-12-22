@@ -146,7 +146,7 @@ function squat(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
       at: { t: worst.bottom, rep: worst.rep },
     });
   } else {
-    const best = reps.reduce((a, b) => (b.thigh > a.thigh ? b : a));
+    const best = typical(reps, (r) => r.thigh);
     good.push({
       id: 'depth', tone: 'working', tag: 'WORKING', area: 'DEPTH',
       head: 'Depth is', hi: n > 1 ? `at or below parallel on all ${n} reps.` : 'at or below parallel.',
@@ -183,7 +183,7 @@ function squat(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
       head: 'Chest and hips', hi: 'rise together.',
       evidence: [{ b: `Torso angle held within ${Math.max(1, Math.round(Math.max(...reps.map((r) => Math.abs(r.hipsFirst)))))}°`, t: 'out of the bottom on every rep' }],
       tryLabel: 'KEEP IT', tryText: 'That upper-back drive is what lets you add weight safely. Keep it.',
-      at: { t: reps[0].bottom, rep: 1 },
+      at: (() => { const r = typical(reps, (x) => x.hipsFirst); return { t: r.bottom + r.up * 0.35, rep: r.rep }; })(),
     });
   }
 
@@ -285,7 +285,7 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
       head: 'Hips and chest', hi: 'rise together.',
       evidence: [{ b: 'Your torso angle held steady', t: 'until the bar passed your knees, on every rep' }],
       tryLabel: 'KEEP IT', tryText: 'That leg drive off the floor is the strongest way to pull. Keep it as the weight climbs.',
-      at: { t: reps[0].start, rep: 1 },
+      at: (() => { const r = typical(reps, (x) => x.hipsFirst); return { t: r.start + r.up * 0.25, rep: r.rep }; })(),
     });
   }
 
@@ -305,7 +305,7 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
       head: 'The bar stays', hi: 'close all the way up.',
       evidence: [{ b: 'The bar travelled straight up', t: 'from the floor to lockout, without swinging out' }],
       tryLabel: 'KEEP IT', tryText: 'A close bar is a short lever. This is why the pull looks efficient.',
-      at: { t: reps[0].start + reps[0].up * 0.5, rep: 1 },
+      at: (() => { const r = typical(reps, (x) => x.drift); return { t: r.start + r.up * 0.5, rep: r.rep }; })(),
     });
   }
 
@@ -337,7 +337,7 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
       head: 'Lockout is', hi: 'clean and tall.',
       evidence: [{ b: 'Hips and knees straightened fully', t: 'without leaning back' }],
       tryLabel: 'KEEP IT', tryText: 'Finish every rep like this, including the last one.',
-      at: { t: reps[0].lockout, rep: 1 },
+      at: (() => { const r = typical(reps, (x) => x.hipAngle); return { t: r.lockout, rep: r.rep }; })(),
     });
   }
 
@@ -362,6 +362,14 @@ function addGrind(reps: RepMetrics[], watch: FormCard[]) {
       at: { t: last.end - last.up / 2, rep: last.rep },
     });
   }
+}
+
+/** The rep closest to the set's middle value: a fair example of what most reps looked like. */
+function typical(reps: RepMetrics[], f: (r: RepMetrics) => number): RepMetrics {
+  const vals = reps.map(f).filter(Number.isFinite);
+  if (!vals.length) return reps[0];
+  const mid = median(vals);
+  return reps.reduce((a, b) => (Math.abs(f(b) - mid) < Math.abs(f(a) - mid) ? b : a));
 }
 
 /** Torso angle from vertical, in degrees. */
