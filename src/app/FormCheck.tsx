@@ -10,7 +10,7 @@ import { C, TONE } from './theme';
 type Phase =
   | { k: 'pick' }
   | { k: 'reading'; pct: number; label: string }
-  | { k: 'result'; result: FormResult; track: PoseTrack; src: string | null }
+  | { k: 'result'; result: FormResult; track: PoseTrack; src: string | null; credit?: string }
   | { k: 'error'; message: string };
 
 export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
@@ -44,14 +44,14 @@ export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
 
   useEffect(() => () => { abort.current?.abort(); if (objectUrl.current) URL.revokeObjectURL(objectUrl.current); }, []);
 
-  async function check(src: string) {
+  async function check(src: string, as: Lift = lift, credit?: string) {
     abort.current?.abort();
     const ctl = new AbortController();
     abort.current = ctl;
     setPhase({ k: 'reading', pct: 0, label: 'Getting ready' });
     try {
       const { track } = await readPoses(src, (pct, label) => setPhase({ k: 'reading', pct, label }), ctl.signal);
-      setPhase({ k: 'result', result: analyzeForm(track, lift), track, src });
+      setPhase({ k: 'result', result: analyzeForm(track, as), track, src, credit });
     } catch (e) {
       if ((e as Error).name === 'AbortError') { setPhase({ k: 'pick' }); return; }
       setPhase({ k: 'error', message: e instanceof FormVideoError ? e.message : 'Something went wrong reading this video. Try another file.' });
@@ -83,7 +83,7 @@ export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
   }
 
   if (phase.k === 'result') {
-    return <FormResultView result={phase.result} track={phase.track} src={phase.src} demo={!!demo} onAgain={() => setPhase({ k: 'pick' })} />;
+    return <FormResultView result={phase.result} track={phase.track} src={phase.src} credit={phase.credit} demo={!!demo} onAgain={() => setPhase({ k: 'pick' })} />;
   }
 
   return (
@@ -143,6 +143,15 @@ export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
         )}
         {connected === false && <p className="fine left">Connect Hevy on the <a href="/">home page</a> to pick from videos already in your workouts.</p>}
 
+        <section aria-labelledby="sample-h">
+          <h2 id="sample-h" className="form-h">No video handy?</h2>
+          <div className="sample-row">
+            <button className="secondary" onClick={() => { setLift('deadlift'); void check('/samples/deadlift-usmc.mp4', 'deadlift', SAMPLE_CREDIT); }}>Try a real deadlift</button>
+            <button className="secondary" onClick={() => { setLift('squat'); void check('/samples/backsquat-usmc.mp4', 'squat', SAMPLE_CREDIT); }}>Try a real squat</button>
+          </div>
+          <p className="fine left">Public-domain U.S. Marine Corps training footage. The squat is filmed at an angle, so you’ll see how ROVYM handles that.</p>
+        </section>
+
         <p className="fine left">Your video is checked on this device and is never uploaded or stored. Form cues only: if something hurts, stop and see a professional.</p>
         <a className="link-small" href={`/form?demo=${lift}`}>See a sample {lift} check</a>
       </main>
@@ -150,7 +159,9 @@ export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
   );
 }
 
-function FormResultView({ result, track, src, demo, onAgain }: { result: FormResult; track: PoseTrack; src: string | null; demo: boolean; onAgain: () => void }) {
+const SAMPLE_CREDIT = 'Video: U.S. Marine Corps, via DVIDS (public domain). No endorsement implied.';
+
+function FormResultView({ result, track, src, credit, demo, onAgain }: { result: FormResult; track: PoseTrack; src: string | null; credit?: string; demo: boolean; onAgain: () => void }) {
   const [i, setI] = useState(0);
   const [focus, setFocus] = useState<FormCard | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -255,7 +266,7 @@ function FormResultView({ result, track, src, demo, onAgain }: { result: FormRes
         <div className="fine">
           {result.ok ? 'Angles are estimates from a 2D video, give or take about 5°. ' : ''}
           {result.lift === 'deadlift' && result.ok ? 'ROVYM can’t see the curve of your spine from joint points, so it doesn’t judge back rounding. ' : ''}
-          {demo ? 'Sample: a simulated lifter, not a real video.' : 'Your video stayed on this device.'}
+          {demo ? 'Sample: a simulated lifter, not a real video.' : credit ? credit : 'Your video stayed on this device.'}
           {card?.tone === 'watch' ? ' Form cues only: if something hurts, stop and see a professional.' : ''}
         </div>
       </footer>

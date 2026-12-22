@@ -68,8 +68,9 @@ export function analyzeForm(track: PoseTrack, lift: Lift): FormResult {
     if (!a || !b || !c || !d) return NaN;
     return (Math.abs(a.x - b.x) * W + Math.abs(c.x - d.x) * W) / 2 / torso;
   }));
-  if (spread > 0.5) return fail('This looks like a front or back view. Form angles need a side view.', side);
-  const angled = spread > 0.32;
+  // Measured on real footage: a true side view reads about 0.15; a three-quarter view about 0.4, where angles stop being reliable.
+  if (spread > 0.4) return fail('This is filmed from the front, back or an angle. Form angles need a side view.', side);
+  const angled = spread > 0.25;
 
   // Which way the lifter faces, from heel to toe (falls back to knee ahead of ankle when crouched).
   const fwd = Math.sign(median(frames.map((_, k) => (heel[k] && toe[k] ? toe[k]!.x - heel[k]!.x : NaN)))) ||
@@ -246,8 +247,11 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
     const setup = argmax(hy, a, s);
     const startLean = avgAround(setup, (i) => lean(c, i));
     const hipsFirst = Math.max(0, ...range(setup, early + 1).map((i) => lean(c, i) - startLean).filter(Number.isFinite));
-    const offset = (i: number) => (c.wr[i] && c.heel[i] && c.toe[i] ? ((c.wr[i]!.x - (c.heel[i]!.x + c.toe[i]!.x) / 2) * c.fwd) / c.leg : NaN);
-    const drift = Math.max(...range(s, k + 1).map(offset).filter(Number.isFinite), -Infinity);
+    // Bar path: how far the hands move forward of where they started. Feet stay planted in a deadlift and
+    // plates often hide them in a side view, so the bar is measured against its own starting position.
+    const offset = (i: number) => (c.wr[i] ? (c.wr[i]!.x * c.fwd) / c.leg : NaN);
+    const start0 = avgAround(setup, offset);
+    const drift = Math.max(...range(setup, k + 1).map((i) => offset(i) - start0).filter(Number.isFinite), -Infinity);
     const hipAngle = avgAround(k, (i) => angle(c.sh[i], c.hip[i], c.knee[i]));
     const kneeAngle = avgAround(k, (i) => angle(c.hip[i], c.knee[i], c.ank[i]));
     const backLean = avgAround(k, (i) => (c.sh[i] && c.hip[i] ? Math.atan2((c.hip[i]!.x - c.sh[i]!.x) * c.fwd, c.hip[i]!.y - c.sh[i]!.y) * RAD : NaN));
@@ -291,7 +295,7 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
     watch.push({
       id: 'bar', tone: 'watch', tag: 'WATCH', area: 'BAR PATH',
       head: 'The bar drifts', hi: `away from your legs ${of(away.length)}`,
-      evidence: away.slice(0, 3).map((r) => ({ b: `Rep ${r.rep}:`, t: `hands moved ${Math.round(r.drift * 100)}% of a leg length out past mid-foot` })),
+      evidence: away.slice(0, 3).map((r) => ({ b: `Rep ${r.rep}:`, t: `the bar swung out ${Math.round(r.drift * 100)}% of a leg length from where it started` })),
       tryLabel: 'CUE', tryText: 'Keep the bar dragging up your shins and thighs. Lats tight, as if you were bending the bar around your legs.',
       at: { t: worst.start + worst.up * 0.5, rep: worst.rep },
     });
@@ -299,14 +303,15 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
     good.push({
       id: 'bar', tone: 'working', tag: 'WORKING', area: 'BAR PATH',
       head: 'The bar stays', hi: 'close all the way up.',
-      evidence: [{ b: 'Your hands stayed over mid-foot', t: 'from the floor to lockout' }],
+      evidence: [{ b: 'The bar travelled straight up', t: 'from the floor to lockout, without swinging out' }],
       tryLabel: 'KEEP IT', tryText: 'A close bar is a short lever. This is why the pull looks efficient.',
       at: { t: reps[0].start + reps[0].up * 0.5, rep: 1 },
     });
   }
 
   // Hips still bent forward, or knees still bent. (Leaning back past straight also shrinks the hip angle, so it's checked separately.)
-  const soft = reps.filter((r) => r.kneeAngle < 160 || (r.hipAngle < 160 && r.backLean < 5));
+  // Real side-view footage of a fully straight lifter reads about 163–168°, so the line is set at 155°.
+  const soft = reps.filter((r) => r.kneeAngle < 155 || (r.hipAngle < 155 && r.backLean < 5));
   const leanBack = reps.filter((r) => r.backLean >= 12);
   if (soft.length) {
     const worst = soft.reduce((a, b) => (Math.min(b.hipAngle, b.kneeAngle) < Math.min(a.hipAngle, a.kneeAngle) ? b : a));

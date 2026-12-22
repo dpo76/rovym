@@ -114,3 +114,5 @@ button { font: inherit; }
 .rep-chip { flex: none; border: 1px solid var(--track); background: transparent; color: var(--fg); border-radius: 999px; padding: 6px 12px; font-size: 13px; min-height: 36px; cursor: pointer; }
 .form-deck .viewport { min-height: 360px; }
 .bottom .secondary { margin-bottom: 4px; }
+.sample-row { display: flex; gap: 10px; }
+.sample-row .secondary { flex: 1; min-height: 46px; font-size: 14px; }
