@@ -103,21 +103,14 @@ describe('real-world video quality', () => {
     }
   });
 
-  test('a slightly angled camera still works, with a caveat', () => {
-    const r = run({ lift: 'squat', yaw: 40 });
-    expect(r.ok).toBe(true);
+  test('a slightly angled side view still works, with a caveat', () => {
+    const r = run({ lift: 'squat', yaw: 25 });
+    expect(r.view).toBe('angled');
     expect(card(r, 'depth')?.tryText).toContain('a little angled');
   });
 });
 
 describe('refuses to guess', () => {
-  test('front view', () => {
-    const r = run({ lift: 'squat', yaw: 80 });
-    expect(r.ok).toBe(false);
-    expect(r.problem).toContain('side view');
-    expect(r.cards[0].tryText).toContain('Film from the side');
-  });
-
   test('too short', () => {
     const t = synthTrack({ lift: 'squat', reps: 1 });
     t.frames = t.frames.slice(0, 20);
@@ -161,5 +154,61 @@ describe('refuses to guess', () => {
         if (c.at) expect(c.at.t).toBeGreaterThan(0);
       }
     }
+  });
+});
+
+describe('front, back and three-quarter views', () => {
+  test.each(['front', 'back'] as const)('the %s view is recognised and a clean set gets no fixes', (view) => {
+    for (const lift of ['squat', 'deadlift'] as const) {
+      const r = run({ lift, view });
+      expect(r.view).toBe(view);
+      expect(r.reps).toHaveLength(5);
+      expect(watchIds(r)).toEqual([]);
+    }
+  });
+
+  test.each(['front', 'back'] as const)('squat faults seen from the %s', (view) => {
+    expect(watchIds(run({ lift: 'squat', view, kneeCave: 0.06 }))).toEqual(['knees']);
+    expect(watchIds(run({ lift: 'squat', view, depth: () => -15 }))).toEqual(['depth']);
+    expect(watchIds(run({ lift: 'squat', view, hipsFirst: 25 }))).toEqual(['hips']);
+    expect(card(run({ lift: 'squat', view, shift: 0.03 }), 'shift')?.hi).toBe('toward your left side.');
+    expect(card(run({ lift: 'squat', view, shift: -0.03 }), 'shift')?.hi).toBe('toward your right side.');
+  });
+
+  test.each(['front', 'back'] as const)('deadlift faults seen from the %s', (view) => {
+    expect(watchIds(run({ lift: 'deadlift', view, hipsFirst: 18 }))).toEqual(['hips']);
+    expect(watchIds(run({ lift: 'deadlift', view, shift: 0.04 }))).toEqual(['shift']);
+    const tilt = card(run({ lift: 'deadlift', view, barTilt: 0.04 }), 'bar-level')!;
+    expect(tilt.tone).toBe('watch');
+    expect(tilt.evidence[0].t).toContain('your left hand');
+  });
+
+  test('left and right are the lifter\'s own, whichever way they face the camera', () => {
+    for (const view of ['front', 'back'] as const) for (const facing of [1, -1] as const) {
+      expect(card(run({ lift: 'squat', view, facing, shift: 0.03 }), 'shift')?.hi).toBe('toward your left side.');
+    }
+  });
+
+  test('a three-quarter view checks only depth, hips and speed, and says so', () => {
+    const r = run({ lift: 'squat', yaw: 50, kneeCave: 0.06, shift: 0.03 });
+    expect(r.view).toBe('three-quarter');
+    expect(r.cards.map((c) => c.id).sort()).toEqual(['depth', 'hips']);
+    expect(card(r, 'depth')?.tryText).toContain('only checks depth, hips and bar speed');
+    expect(watchIds(run({ lift: 'squat', yaw: 50, depth: () => -15 }))).toEqual(['depth']);
+  });
+
+  test('clean front and back sets stay clean under shaky tracking', () => {
+    for (const seed of [1, 2, 3, 4, 5]) for (const view of ['front', 'back'] as const) {
+      expect(watchIds(run({ lift: 'squat', view, noise: 0.004, seed }))).toEqual([]);
+      expect(watchIds(run({ lift: 'deadlift', view, noise: 0.004, seed }))).toEqual([]);
+    }
+  });
+
+  test('never claims something it could not see', () => {
+    // Knees hidden at the bottom of every rep: no depth card at all.
+    const t = synthTrack({ lift: 'squat', view: 'front' });
+    for (const f of t.frames) if (f.pts && f.pts[23].y > 0.5) { f.pts[25].v = 0.05; f.pts[26].v = 0.05; }
+    const r = analyzeForm(t, 'squat');
+    expect(card(r, 'depth')).toBeUndefined();
   });
 });

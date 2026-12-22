@@ -25,10 +25,18 @@ ROVYM is an AI lifting coach for [Hevy](https://www.hevy.com). It reads your Hev
 
 ### Form check
 
-- **Squat:** depth (thigh angle at the bottom), hips rising first out of the hole, chest dropping on later reps, heels lifting, balance over mid-foot.
-- **Deadlift:** hips rising before the bar, bar drifting away from the legs, unfinished lockout, leaning back at the top.
-- **Both:** a grinding last rep is noted (not counted as a fault).
-- It refuses to guess: front views, short clips, a body out of frame, or the wrong lift get a "can't judge" card with filming tips. It doesn't judge back rounding, because joint points can't show the spine's curve.
+ROVYM works out where the camera was and checks what that view can show:
+
+| View | Squat | Deadlift |
+|---|---|---|
+| Side | depth, hips rising first, chest dropping, heels, balance over mid-foot | hips rising first, bar path, lockout, leaning back |
+| Front or back | depth, hips rising first, knees caving in, hips shifting to one side | hips rising first, knees caving in, bar tilting, hips shifting |
+| Three-quarter | depth, hips rising first | hips rising first |
+
+- A grinding last rep is noted in every view (not counted as a fault).
+- Left and right always mean the lifter's own left and right, whichever way they face the camera.
+- A check that couldn't be measured on at least half the reps is left out rather than reported as fine.
+- It refuses to guess: short clips, a body out of frame, or the wrong lift get a "can't judge" card with filming tips. It doesn't judge back rounding, because joint points can't show the spine's curve.
 - Pose model: Google MediaPipe Pose Landmarker (Apache 2.0), served from ROVYM's own site at `/models/pose_landmarker_full.task`.
 
 ### Honesty rules
@@ -66,7 +74,7 @@ test/         engine and worker tests (vitest)
 
 ```bash
 npm install
-npm test                      # 58 tests: engine, coaching rules, form check (simulated and real footage), OAuth/proxy flow, security
+npm test                      # 67 tests: engine, coaching rules, form check (simulated and real footage, every view), OAuth/proxy flow, security
 npm run dev                   # front end only; open http://localhost:5173/app?demo=1
 
 cp .dev.vars.example .dev.vars   # add your Hevy client secret and a random SESSION_SECRET

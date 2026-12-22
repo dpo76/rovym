@@ -51,8 +51,12 @@ export interface RepMetrics {
   [key: string]: number;
 }
 
+/** Where the camera was: side on, slightly angled side, three-quarter, straight in front, or behind. */
+export type View = 'side' | 'angled' | 'three-quarter' | 'front' | 'back';
+
 export interface FormResult {
   lift: Lift;
+  view?: View;
   ok: boolean;
   /** why the video couldn't be judged, when ok is false */
   problem?: string;

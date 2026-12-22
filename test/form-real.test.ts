@@ -20,24 +20,28 @@ function load(name: string): PoseTrack {
 describe('real footage', () => {
   test('side-view deadlift: 5 reps, no false faults', () => {
     const r = analyzeForm(load('deadlift-side'), 'deadlift');
+    expect(r.view).toBe('side');
     expect(r.ok).toBe(true);
     expect(r.reps).toHaveLength(5);
     expect(r.cards.filter((c) => c.tone === 'watch')).toEqual([]);
     for (const rep of r.reps) expect(rep.drift).toBeLessThan(0.08);
   });
 
-  test('angled back squat: 7 reps at depth, with the angle caveat', () => {
+  test('three-quarter back squat: 7 reps at depth, limited checks, says so', () => {
     const r = analyzeForm(load('backsquat-angled'), 'squat');
-    expect(r.ok).toBe(true);
+    expect(r.view).toBe('three-quarter');
     expect(r.reps).toHaveLength(7);
     expect(r.cards.filter((c) => c.tone === 'watch')).toEqual([]);
-    expect(r.cards.find((c) => c.id === 'depth')?.tryText).toContain('a little angled');
+    expect(r.cards.find((c) => c.id === 'depth')?.hi).toBe('at or below parallel on all 7 reps.');
+    expect(r.cards.find((c) => c.id === 'depth')?.tryText).toContain('only checks depth, hips and bar speed');
   });
 
-  test('three-quarter front view is refused rather than guessed', () => {
+  test('three-quarter front air squat: 5 deep reps, no false faults', () => {
+    // This view used to be refused; side-view angle maths gave nonsense here. Up-and-down measures work.
     const r = analyzeForm(load('airsquat-threequarter'), 'squat');
-    expect(r.ok).toBe(false);
-    expect(r.problem).toContain('side view');
+    expect(r.view).toBe('three-quarter');
+    expect(r.reps).toHaveLength(5);
+    expect(r.cards.filter((c) => c.tone === 'watch')).toEqual([]);
   });
 
   test('the wrong lift is named', () => {

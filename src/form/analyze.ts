@@ -2,7 +2,7 @@
 // Every number on a card is measured from the video. Nothing is invented, and when the
 // video can't be judged (wrong angle, body out of frame, no reps), ROVYM says so.
 
-import { P, type FormCard, type FormResult, type Lift, type PoseTrack, type RepMetrics } from './types';
+import { P, type FormCard, type FormResult, type Lift, type PoseTrack, type RepMetrics, type View } from './types';
 
 type XY = { x: number; y: number };
 type Series = (XY | null)[];
@@ -11,7 +11,7 @@ const MIN_VIS = 0.35;
 const RAD = 180 / Math.PI;
 
 export const FILMING_TIPS =
-  'Film from the side, with the phone at hip height about 3 m (10 ft) away. Keep your whole body in frame, feet included, in good light.';
+  'Film from the side, front or back, with the phone at hip height about 3 m (10 ft) away. Keep your whole body in frame, feet included, in good light. The side view checks the most.';
 
 export function analyzeForm(track: PoseTrack, lift: Lift): FormResult {
   const { frames, width: W, height: H } = track;
@@ -58,7 +58,8 @@ export function analyzeForm(track: PoseTrack, lift: Lift): FormResult {
 
   // Scale: leg length in pixels. Everything below is measured in leg lengths, so distance from the camera doesn't matter.
   const leg = median(frames.map((_, k) => (hip[k] && knee[k] && ank[k] ? dist(hip[k]!, knee[k]!) + dist(knee[k]!, ank[k]!) : NaN)));
-  const torso = median(frames.map((_, k) => (sh[k] && hip[k] ? dist(sh[k]!, hip[k]!) : NaN)));
+  // Torso length while upright (bending over, or seen at an angle, makes it look shorter).
+  const torso = percentile(frames.map((_, k) => (sh[k] && hip[k] ? dist(sh[k]!, hip[k]!) : NaN)), 80);
   if (!(leg > 0) || !(torso > 0)) return fail("ROVYM couldn't measure your legs and torso in this video.", side);
 
   // Side view check: from the side, left and right hips (and shoulders) line up.
@@ -68,9 +69,24 @@ export function analyzeForm(track: PoseTrack, lift: Lift): FormResult {
     if (!a || !b || !c || !d) return NaN;
     return (Math.abs(a.x - b.x) * W + Math.abs(c.x - d.x) * W) / 2 / torso;
   }));
-  // Measured on real footage: a true side view reads about 0.15; a three-quarter view about 0.4, where angles stop being reliable.
-  if (spread > 0.4) return fail('This is filmed from the front, back or an angle. Form angles need a side view.', side);
-  const angled = spread > 0.25;
+  // Which view: from the side, left and right joints line up (real side footage reads about 0.15); straight on
+  // from the front or back they're a full shoulder and hip width apart (about 0.7). A three-quarter view sits between.
+  // Front or back: the lifter's left shoulder appears on the right of the picture when they face the camera.
+  const facingCamera = median(frames.map((f) => (f.pts ? f.pts[P.lShoulder].x - f.pts[P.rShoulder].x + f.pts[P.lHip].x - f.pts[P.rHip].x : NaN))) > 0;
+  const view: View = spread <= 0.25 ? 'side' : spread <= 0.33 ? 'angled' : spread <= 0.58 ? 'three-quarter' : facingCamera ? 'front' : 'back';
+  if (view === 'three-quarter' || view === 'front' || view === 'back') {
+    const fr = frontal(frames, W, H, lift, view);
+    if (fr.problem) return fail(fr.problem, side);
+    if (!fr.reps.length) {
+      const other = frontal(frames, W, H, lift === 'squat' ? 'deadlift' : 'squat', view);
+      if (other.reps.length) {
+        return fail(lift === 'squat' ? 'This looks like a deadlift, not a squat. Pick Deadlift and try again.' : 'This looks like a squat, not a deadlift. Pick Squat and try again.', side);
+      }
+      return fail(lift === 'squat' ? 'No full squat reps found in this video.' : 'No full deadlift reps found in this video.', side);
+    }
+    return { lift, view, ok: true, reps: fr.reps, cards: fr.cards, side, meta };
+  }
+  const angled = view === 'angled';
 
   // Which way the lifter faces, from heel to toe (falls back to knee ahead of ankle when crouched).
   const fwd = Math.sign(median(frames.map((_, k) => (heel[k] && toe[k] ? toe[k]!.x - heel[k]!.x : NaN)))) ||
@@ -85,7 +101,7 @@ export function analyzeForm(track: PoseTrack, lift: Lift): FormResult {
     }
     return fail(lift === 'squat' ? 'No full squat reps found in this video.' : 'No full deadlift reps found in this video.', side);
   }
-  return { lift, ok: true, reps: result.reps, cards: result.cards, side, meta };
+  return { lift, view, ok: true, reps: result.reps, cards: result.cards, side, meta };
 }
 
 interface Ctx {
@@ -145,7 +161,7 @@ function squat(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
         : 'Sit down between your heels, not back. On warm-ups, pause one second at the bottom to learn where parallel is.') + caveat,
       at: { t: worst.bottom, rep: worst.rep },
     });
-  } else {
+  } else if (seenOn(reps, 'thigh')) {
     const best = typical(reps, (r) => r.thigh);
     good.push({
       id: 'depth', tone: 'working', tag: 'WORKING', area: 'DEPTH',
@@ -177,7 +193,7 @@ function squat(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
       tryLabel: 'CUE', tryText: 'Brace before every rep, not just the first: big breath, tight upper back, then sit.' + caveat,
       at: { t: last.bottom, rep: last.rep },
     });
-  } else {
+  } else if (seenOn(reps, 'hipsFirst')) {
     good.push({
       id: 'torso', tone: 'working', tag: 'WORKING', area: 'OUT OF THE HOLE',
       head: 'Chest and hips', hi: 'rise together.',
@@ -235,7 +251,7 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
     if (!(c.wr[s] && c.hip[s] && c.wr[s]!.y > c.hip[s]!.y)) continue;
     // Lockout: the most upright torso while the bar is up (the furthest the lifter got toward standing tall).
     const upright = c.t.map((_, i) => (c.sh[i] && c.hip[i] ? Math.atan2((c.hip[i]!.x - c.sh[i]!.x) * c.fwd, c.hip[i]!.y - c.sh[i]!.y) : NaN));
-    const k = argmax(upright, seg.h, e);
+    const k = firstNearMax(upright, seg.h, e, 2 / RAD); // the moment the lifter first gets there (within 2°)
     if (c.t[k] - c.t[s] < 0.3) continue;
     // Early pull: until the bar has covered half its rise (about knee height). In a good pull the back
     // angle holds or opens here; when the hips shoot up first, the chest tips further forward.
@@ -279,7 +295,7 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
       tryLabel: 'CUE', tryText: 'Push the floor away with your legs. Hips and chest rise together until the bar passes your knees.' + caveat,
       at: { t: worst.start + worst.up * 0.25, rep: worst.rep },
     });
-  } else {
+  } else if (seenOn(reps, 'hipsFirst')) {
     good.push({
       id: 'hips', tone: 'working', tag: 'WORKING', area: 'OFF THE FLOOR',
       head: 'Hips and chest', hi: 'rise together.',
@@ -299,7 +315,7 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
       tryLabel: 'CUE', tryText: 'Keep the bar dragging up your shins and thighs. Lats tight, as if you were bending the bar around your legs.',
       at: { t: worst.start + worst.up * 0.5, rep: worst.rep },
     });
-  } else if (reps.some((r) => Number.isFinite(r.drift))) {
+  } else if (seenOn(reps, 'drift')) {
     good.push({
       id: 'bar', tone: 'working', tag: 'WORKING', area: 'BAR PATH',
       head: 'The bar stays', hi: 'close all the way up.',
@@ -331,7 +347,7 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
       tryLabel: 'CUE', tryText: 'Stand tall and stop there. Squeeze your glutes and keep your ribs down instead of leaning back.',
       at: { t: worst.lockout, rep: worst.rep },
     });
-  } else {
+  } else if (seenOn(reps, 'hipAngle') && seenOn(reps, 'kneeAngle')) {
     good.push({
       id: 'lockout', tone: 'working', tag: 'WORKING', area: 'LOCKOUT',
       head: 'Lockout is', hi: 'clean and tall.',
@@ -343,6 +359,278 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
 
   addGrind(reps, watch);
   return { reps, cards: [...watch, ...good] };
+}
+
+// ---------- front, back and three-quarter views ----------
+// Only up-and-down positions are trusted here, plus side-to-side positions when the camera is straight on.
+// Depth, hips rising first and bar speed work from any of these views; knees, side-to-side balance and an
+// uneven bar need the camera straight in front or behind.
+
+interface FCtx {
+  t: number[]; leg: number; straight: boolean;
+  /** +1 when the lifter's left side appears on the right of the picture */
+  leftDir: number;
+  lSh: Series; rSh: Series; lHip: Series; rHip: Series; lKnee: Series; rKnee: Series; lAnk: Series; rAnk: Series; lWr: Series; rWr: Series;
+  sh: Series; hip: Series; knee: Series; ank: Series; wr: Series;
+}
+
+function frontal(frames: PoseTrack['frames'], W: number, H: number, lift: Lift, view: View): { reps: RepMetrics[]; cards: FormCard[]; problem?: string } {
+  const series = (i: number): Series => smooth(fillGaps(frames.map((f) => {
+    const p = f.pts?.[i];
+    return p && p.v >= MIN_VIS ? { x: p.x * W, y: p.y * H } : null;
+  }), 6));
+  const mid = (a: Series, b: Series): Series => a.map((p, k) => (p && b[k] ? { x: (p.x + b[k]!.x) / 2, y: (p.y + b[k]!.y) / 2 } : null));
+  const lSh = series(P.lShoulder), rSh = series(P.rShoulder), lHip = series(P.lHip), rHip = series(P.rHip);
+  const lKnee = series(P.lKnee), rKnee = series(P.rKnee), lAnk = series(P.lAnkle), rAnk = series(P.rAnkle);
+  const lWr = series(P.lWrist), rWr = series(P.rWrist);
+  const sh = mid(lSh, rSh), hip = mid(lHip, rHip), knee = mid(lKnee, rKnee), ank = mid(lAnk, rAnk), wr = mid(lWr, rWr);
+  const t = frames.map((f) => f.t);
+  const seen = frames.filter((_, k) => sh[k] && hip[k] && knee[k] && ank[k]).length / frames.length;
+  if (seen < 0.6) return { reps: [], cards: [], problem: 'Part of your body is out of frame or hidden for most of this video.' };
+  // Leg length from standing frames (legs look shorter from the front when bent).
+  const legs = frames.map((_, k) => (lHip[k] && lKnee[k] && lAnk[k] && rHip[k] && rKnee[k] && rAnk[k]
+    ? (dist(lHip[k]!, lKnee[k]!) + dist(lKnee[k]!, lAnk[k]!) + dist(rHip[k]!, rKnee[k]!) + dist(rKnee[k]!, rAnk[k]!)) / 2 : NaN));
+  const leg = percentile(legs, 80);
+  if (!(leg > 0)) return { reps: [], cards: [], problem: "ROVYM couldn't measure your legs in this video." };
+  const leftDir = Math.sign(median(frames.map((_, k) => (lAnk[k] && rAnk[k] ? lAnk[k]!.x - rAnk[k]!.x : NaN)))) || 1;
+  const c: FCtx = { t, leg, straight: view !== 'three-quarter', leftDir, lSh, rSh, lHip, rHip, lKnee, rKnee, lAnk, rAnk, lWr, rWr, sh, hip, knee, ank, wr };
+  return lift === 'squat' ? frontSquat(c, view) : frontDeadlift(c, view);
+}
+
+const viewNote = (view: View) => view === 'three-quarter'
+  ? ' Filmed at an angle, so ROVYM only checks depth, hips and bar speed here.'
+  : '';
+
+/** Knee width compared with ankle width (1 = knees right over the ankles). */
+const kneeRatio = (c: FCtx, k: number) => {
+  const a = c.lKnee[k], b = c.rKnee[k], x = c.lAnk[k], y = c.rAnk[k];
+  if (!a || !b || !x || !y) return NaN;
+  const ank = Math.abs(x.x - y.x);
+  return ank > 0.05 * c.leg ? Math.abs(a.x - b.x) / ank : NaN;
+};
+
+/** Hips left or right of the feet, as a share of stance width; + toward the lifter's left. */
+const hipShift = (c: FCtx, k: number) => {
+  const h = c.hip[k], a = c.ank[k], x = c.lAnk[k], y = c.rAnk[k];
+  if (!h || !a || !x || !y) return NaN;
+  const stance = Math.abs(x.x - y.x);
+  return stance > 0.05 * c.leg ? ((h.x - a.x) / stance) * c.leftDir : NaN;
+};
+
+function frontSquat(c: FCtx, view: View): { reps: RepMetrics[]; cards: FormCard[] } {
+  const y = c.hip.map((p) => (p ? p.y / c.leg : NaN));
+  const top = percentile(y, 5);
+  const reps: RepMetrics[] = [];
+  for (const seg of cycles(y, (v) => v < top + 0.1, (v) => v > top + 0.25)) {
+    const b = argmax(y, seg.s, seg.e);
+    if (c.t[seg.e] - c.t[seg.s] < 0.6) continue;
+    if (c.wr[b] && c.hip[b] && c.wr[b]!.y > c.hip[b]!.y) continue; // hands stay up in a squat
+    // Depth: hip joints level with the knee joints or lower. Positive = below.
+    // Each side's hip against its own knee; whichever sides are visible (one knee is often hidden at the bottom).
+    const depth = avgAround(b, (k) => {
+      const d = [[c.lHip[k], c.lKnee[k]], [c.rHip[k], c.rKnee[k]]].filter(([h, kn]) => h && kn).map(([h, kn]) => (h!.y - kn!.y) / c.leg);
+      return d.length ? d.reduce((x, y2) => x + y2, 0) / d.length : NaN;
+    });
+    // Hips rising first: on the way up, the shoulders rise less than the hips.
+    const riseTo = y[b] - 0.4 * (y[b] - y[seg.e]);
+    const early = firstFrom(b, seg.e, (k) => y[k] <= riseTo) ?? b;
+    const hipRise = (y[b] - y[early]) * c.leg;
+    const shRise = c.sh[b] && c.sh[early] ? c.sh[b]!.y - c.sh[early]!.y : NaN;
+    const together = hipRise > 0 ? shRise / hipRise : NaN;
+    // Knees: narrowest point from the bottom through the way up, against standing.
+    const base = median(range(seg.s - 4, seg.s + 1).map((k) => kneeRatio(c, k)));
+    const bottomOn = Math.max(seg.s, b - Math.round((b - seg.s) * 0.3));
+    const minRatio = Math.min(...range(bottomOn, seg.e + 1).map((k) => kneeRatio(c, k)).filter(Number.isFinite), Infinity);
+    const shift = avgAround(b, (k) => hipShift(c, k));
+    reps.push({
+      rep: reps.length + 1, start: c.t[seg.s], bottom: c.t[b], end: c.t[seg.e],
+      down: c.t[b] - c.t[seg.s], up: c.t[seg.e] - c.t[b],
+      depth, together, kneeIn: Number.isFinite(base) && Number.isFinite(minRatio) ? 1 - minRatio / base : NaN, shift,
+    });
+  }
+  if (!reps.length) return { reps, cards: [] };
+  const n = reps.length, note = viewNote(view);
+  const watch: FormCard[] = [], good: FormCard[] = [];
+  const of = (k: number) => `on ${k} of ${n} rep${n > 1 ? 's' : ''}.`;
+
+  const short = reps.filter((r) => r.depth < -0.035);
+  const level = (r: RepMetrics) => (r.depth >= 0.02 ? 'hips below your knees' : r.depth >= -0.035 ? 'hips about level with your knees' : 'hips stayed above your knees');
+  const measured = reps.filter((r) => Number.isFinite(r.depth));
+  if (measured.length < Math.ceil(n / 2)) {
+    // Not enough reps where hips and knees were both visible at the bottom: say nothing about depth.
+  } else if (short.length) {
+    const worst = short.reduce((a, b) => (b.depth < a.depth ? b : a));
+    watch.push({
+      id: 'depth', tone: 'watch', tag: 'WATCH', area: 'DEPTH', head: 'Depth came up short', hi: of(short.length),
+      evidence: short.slice(0, 3).map((r) => ({ b: `Rep ${r.rep}:`, t: level(r) })),
+      tryLabel: 'CUE', tryText: 'Sit down between your heels until your hips are level with your knees. A side view measures depth best.' + note,
+      at: { t: worst.bottom, rep: worst.rep },
+    });
+  } else {
+    const r = typical(reps, (x) => x.depth);
+    good.push({
+      id: 'depth', tone: 'working', tag: 'WORKING', area: 'DEPTH', head: 'Depth is',
+      hi: measured.length === n ? (n > 1 ? `at or below parallel on all ${n} reps.` : 'at or below parallel.') : `at or below parallel on the ${measured.length} reps ROVYM could see clearly.`,
+      evidence: measured.slice(0, 3).map((x) => ({ b: `Rep ${x.rep}:`, t: level(x) })),
+      tryLabel: 'KEEP IT', tryText: 'Keep this depth as the weight goes up.' + note,
+      at: { t: r.bottom, rep: r.rep },
+    });
+  }
+
+  addTogether(reps, watch, good, 'squat', note);
+
+  if (c.straight) {
+    const caved = reps.filter((r) => r.kneeIn >= 0.15);
+    if (caved.length) {
+      const worst = caved.reduce((a, b) => (b.kneeIn > a.kneeIn ? b : a));
+      watch.push({
+        id: 'knees', tone: 'watch', tag: 'WATCH', area: 'KNEES', head: 'Knees cave in', hi: of(caved.length),
+        evidence: caved.slice(0, 3).map((r) => ({ b: `Rep ${r.rep}:`, t: `knees came ${Math.round(r.kneeIn * 100)}% closer together than when standing` })),
+        tryLabel: 'CUE', tryText: 'Push your knees out over your toes the whole way up, as if spreading the floor apart with your feet.',
+        at: { t: worst.bottom + worst.up * 0.3, rep: worst.rep },
+      });
+    } else if (seenOn(reps, 'kneeIn')) {
+      const r = typical(reps, (x) => x.kneeIn);
+      good.push({
+        id: 'knees', tone: 'working', tag: 'WORKING', area: 'KNEES', head: 'Knees track', hi: 'over your toes.',
+        evidence: [{ b: 'No inward cave', t: 'at the bottom or on the way up' }],
+        tryLabel: 'KEEP IT', tryText: 'Knees out over the toes keeps the load on your hips and thighs. Keep it as the weight climbs.',
+        at: { t: r.bottom + r.up * 0.3, rep: r.rep },
+      });
+    }
+    addShift(reps, watch, good, 'at the bottom');
+  }
+
+  addGrind(reps, watch);
+  return { reps, cards: [...watch, ...good] };
+}
+
+function frontDeadlift(c: FCtx, view: View): { reps: RepMetrics[]; cards: FormCard[] } {
+  const y = c.wr.map((p) => (p ? p.y / c.leg : NaN));
+  const floor = percentile(y, 95), top = percentile(y, 5), travel = floor - top;
+  const reps: RepMetrics[] = [];
+  if (!(travel > 0.3)) return { reps, cards: [] };
+  for (const seg of pulls(y, (v) => v > floor - 0.15 * travel, (v) => v < top + 0.15 * travel)) {
+    const s = seg.s, e = seg.e;
+    if (!(c.wr[s] && c.hip[s] && c.wr[s]!.y > c.hip[s]!.y)) continue; // a deadlift starts with the hands below the hips
+    const hy = c.hip.map((p) => (p ? p.y : NaN));
+    let a = s;
+    while (a > 0 && Number.isFinite(y[a - 1]) && y[a - 1] > floor - 0.15 * travel && c.t[s] - c.t[a - 1] < 3) a--;
+    const setup = argmax(hy, a, s);
+    // Top: standing tall, i.e. the shoulders first reach their highest (hips stop rising once the legs are straight).
+    const k = firstNearMax(c.sh.map((p) => (p ? -p.y : NaN)), seg.h, e, 0.02 * c.leg);
+    if (c.t[k] - c.t[s] < 0.3) continue;
+    // Hips rising first: once the hips are a quarter of the way up, the shoulders should have risen about as much.
+    const hipTotal = c.hip[setup] && c.hip[k] ? c.hip[setup]!.y - c.hip[k]!.y : NaN;
+    const early = firstFrom(setup, k, (i) => !!c.hip[i] && c.hip[setup]!.y - c.hip[i]!.y >= 0.25 * hipTotal) ?? s;
+    const hipRise = c.hip[setup] && c.hip[early] ? c.hip[setup]!.y - c.hip[early]!.y : NaN;
+    const shRise = c.sh[setup] && c.sh[early] ? c.sh[setup]!.y - c.sh[early]!.y : NaN;
+    const together = hipRise > 0.02 * c.leg ? shRise / hipRise : NaN;
+    const base = avgAround(setup, (i) => kneeRatio(c, i));
+    const minRatio = Math.min(...range(s, k + 1).map((i) => kneeRatio(c, i)).filter(Number.isFinite), Infinity);
+    const tilts = range(s, k + 1).map((i) => (c.lWr[i] && c.rWr[i] ? (c.lWr[i]!.y - c.rWr[i]!.y) / c.leg : NaN)).filter(Number.isFinite);
+    const tilt = tilts.length ? tilts.reduce((m, v) => (Math.abs(v) > Math.abs(m) ? v : m), 0) : NaN;
+    const shifts = range(s, k + 1).map((i) => hipShift(c, i)).filter(Number.isFinite);
+    const shift = shifts.length ? shifts.reduce((m, v) => (Math.abs(v) > Math.abs(m) ? v : m), 0) : NaN;
+    reps.push({
+      rep: reps.length + 1, start: c.t[s], bottom: c.t[s], end: c.t[e], lockout: c.t[k],
+      down: c.t[e] - c.t[k], up: c.t[k] - c.t[s],
+      together, kneeIn: Number.isFinite(base) && Number.isFinite(minRatio) ? 1 - minRatio / base : NaN, tilt, shift,
+    });
+  }
+  if (!reps.length) return { reps, cards: [] };
+  const n = reps.length, note = viewNote(view);
+  const watch: FormCard[] = [], good: FormCard[] = [];
+  const of = (k: number) => `on ${k} of ${n} rep${n > 1 ? 's' : ''}.`;
+
+  addTogether(reps, watch, good, 'deadlift', note);
+
+  if (c.straight) {
+    // Lower hand: + means the lifter's left hand is lower (further down the picture).
+    const uneven = reps.filter((r) => Math.abs(r.tilt) >= 0.06);
+    if (uneven.length) {
+      const worst = uneven.reduce((a, b) => (Math.abs(b.tilt) > Math.abs(a.tilt) ? b : a));
+      const lowSide = worst.tilt > 0 ? 'left' : 'right';
+      watch.push({
+        id: 'bar-level', tone: 'watch', tag: 'WATCH', area: 'BAR', head: 'The bar tilts', hi: of(uneven.length),
+        evidence: [{ b: `Rep ${worst.rep}:`, t: `your ${lowSide} hand was ${Math.round(Math.abs(worst.tilt) * 100)}% of a leg length lower` }],
+        tryLabel: 'CUE', tryText: 'Check your grip is centred on the bar (use the knurl marks), then pull evenly with both arms long.',
+        at: { t: worst.start + worst.up * 0.5, rep: worst.rep },
+      });
+    } else if (seenOn(reps, 'tilt')) {
+      good.push({
+        id: 'bar-level', tone: 'working', tag: 'WORKING', area: 'BAR', head: 'The bar stays', hi: 'level.',
+        evidence: [{ b: 'Both hands rose together', t: 'from the floor to the top' }],
+        tryLabel: 'KEEP IT', tryText: 'An even grip and an even pull. Keep it.',
+        at: { t: reps[0].start + reps[0].up * 0.5, rep: 1 },
+      });
+    }
+    const caved = reps.filter((r) => r.kneeIn >= 0.15);
+    if (caved.length) {
+      const worst = caved.reduce((a, b) => (b.kneeIn > a.kneeIn ? b : a));
+      watch.push({
+        id: 'knees', tone: 'watch', tag: 'WATCH', area: 'KNEES', head: 'Knees cave in', hi: of(caved.length),
+        evidence: [{ b: `Rep ${worst.rep}:`, t: `knees came ${Math.round(worst.kneeIn * 100)}% closer together off the floor` }],
+        tryLabel: 'CUE', tryText: 'Push your knees out against your arms as the bar leaves the floor.',
+        at: { t: worst.start + worst.up * 0.3, rep: worst.rep },
+      });
+    }
+    addShift(reps, watch, good, 'during the pull');
+  }
+
+  addGrind(reps, watch);
+  return { reps, cards: [...watch, ...good] };
+}
+
+/** Hips rising first, from up-and-down movement only (works from any view). */
+function addTogether(reps: RepMetrics[], watch: FormCard[], good: FormCard[], lift: Lift, note: string) {
+  const n = reps.length;
+  const first = reps.filter((r) => r.together < 0.6);
+  if (first.length) {
+    const worst = first.reduce((a, b) => (b.together < a.together ? b : a));
+    watch.push({
+      id: 'hips', tone: 'watch', tag: 'WATCH', area: lift === 'squat' ? 'OUT OF THE HOLE' : 'OFF THE FLOOR',
+      head: lift === 'squat' ? 'Hips rise first' : 'Hips rise before the bar', hi: `on ${first.length} of ${n} rep${n > 1 ? 's' : ''}.`,
+      evidence: first.slice(0, 3).map((r) => ({ b: `Rep ${r.rep}:`, t: `your shoulders rose ${Math.round(Math.max(0, r.together) * 100)}% as much as your hips at first` })),
+      tryLabel: 'CUE', tryText: (lift === 'squat'
+        ? 'Drive your upper back up into the bar as you stand. Chest and hips rise together.'
+        : 'Push the floor away with your legs. Hips and chest rise together until the bar passes your knees.') + note,
+      at: { t: lift === 'squat' ? worst.bottom + worst.up * 0.3 : worst.start + worst.up * 0.25, rep: worst.rep },
+    });
+  } else if (seenOn(reps, 'together')) {
+    const r = typical(reps, (x) => x.together);
+    good.push({
+      id: 'hips', tone: 'working', tag: 'WORKING', area: lift === 'squat' ? 'OUT OF THE HOLE' : 'OFF THE FLOOR',
+      head: 'Chest and hips', hi: 'rise together.',
+      evidence: [{ b: 'Your shoulders kept pace with your hips', t: lift === 'squat' ? 'out of the bottom' : 'off the floor' }],
+      tryLabel: 'KEEP IT', tryText: 'That even drive is what lets you add weight safely.' + note,
+      at: { t: lift === 'squat' ? r.bottom + r.up * 0.3 : r.start + r.up * 0.25, rep: r.rep },
+    });
+  }
+}
+
+/** Hips drifting toward one side (front or back view). */
+function addShift(reps: RepMetrics[], watch: FormCard[], good: FormCard[], when: string) {
+  const n = reps.length;
+  const shifted = reps.filter((r) => Math.abs(r.shift) >= 0.15);
+  if (shifted.length) {
+    const avg = median(shifted.map((r) => r.shift));
+    const worst = shifted.reduce((a, b) => (Math.abs(b.shift) > Math.abs(a.shift) ? b : a));
+    watch.push({
+      id: 'shift', tone: 'watch', tag: 'WATCH', area: 'SIDE TO SIDE', head: 'Your hips shift', hi: `toward your ${avg > 0 ? 'left' : 'right'} side.`,
+      evidence: [{ b: `On ${shifted.length} of ${n} rep${n > 1 ? 's' : ''},`, t: `${when}, by up to ${Math.round(Math.abs(worst.shift) * 100)}% of your stance width` }],
+      tryLabel: 'CUE', tryText: 'Keep even pressure through both feet. If it keeps happening, add some single-leg work at a light weight.',
+      at: { t: worst.bottom + (worst.up || 0) * 0.2, rep: worst.rep },
+    });
+  } else if (seenOn(reps, 'shift')) {
+    const r = typical(reps, (x) => Math.abs(x.shift));
+    good.push({
+      id: 'shift', tone: 'working', tag: 'WORKING', area: 'SIDE TO SIDE', head: 'You stay', hi: 'centred.',
+      evidence: [{ b: 'Your hips stayed over the middle', t: 'of your stance on every rep' }],
+      tryLabel: 'KEEP IT', tryText: 'Even pressure through both feet. Keep it.',
+      at: { t: r.bottom, rep: r.rep },
+    });
+  }
 }
 
 // ---------- shared ----------
@@ -362,6 +650,11 @@ function addGrind(reps: RepMetrics[], watch: FormCard[]) {
       at: { t: last.end - last.up / 2, rep: last.rep },
     });
   }
+}
+
+/** True when a measurement was taken on at least half the reps (otherwise ROVYM says nothing about it). */
+function seenOn(reps: RepMetrics[], key: string): boolean {
+  return reps.filter((r) => Number.isFinite(r[key])).length >= Math.ceil(reps.length / 2);
 }
 
 /** The rep closest to the set's middle value: a fair example of what most reps looked like. */
@@ -466,6 +759,13 @@ function avgAround(k: number, f: (i: number) => number): number {
 function firstFrom(a: number, b: number, test: (i: number) => boolean): number | undefined {
   for (let i = a; i <= b; i++) if (test(i)) return i;
   return undefined;
+}
+
+/** First frame in a..b within tol of the stretch's maximum (a pause at the top doesn't move the moment). */
+function firstNearMax(y: number[], a: number, b: number, tol: number): number {
+  const best = argmax(y, a, b);
+  for (let k = a; k <= best; k++) if (Number.isFinite(y[k]) && y[k] >= y[best] - tol) return k;
+  return best;
 }
 
 function argmax(y: number[], a: number, b: number): number {

@@ -5,13 +5,13 @@ import type { DateRange } from '../engine/types';
 import { CheckIn, RANGES, type RangeKey } from './CheckIn';
 import { disconnect, loadHevy, NotConnected, type Loaded } from './data';
 import { Logo } from './Logo';
-import { FormCheck } from './FormCheck';
+import { DEMOS, FormCheck, type Demo } from './FormCheck';
 
 export function App() {
   const path = window.location.pathname;
   if (path === '/form' || path.startsWith('/form/')) {
     const d = new URLSearchParams(window.location.search).get('demo');
-    return <FormCheck demo={d === 'squat' || d === 'deadlift' ? d : null} />;
+    return <FormCheck demo={DEMOS.includes(d as Demo) ? (d as Demo) : null} />;
   }
   if (path.startsWith('/app')) return <CoachApp demo={new URLSearchParams(window.location.search).has('demo')} />;
   return <Landing />;
@@ -106,7 +106,7 @@ function Landing() {
           <li><b>Verdicts, not just stats.</b> <span className="muted">“Two squat days a week is what’s working,” with the numbers behind it.</span></li>
           <li><b>Honest about stalls.</b> <span className="muted">Flat lifts, grinding sets and recovery patterns, each with a specific fix.</span></li>
           <li><b>One tap to act.</b> <span className="muted">Add a suggested routine straight to Hevy, or share any verdict as a story card.</span></li>
-          <li><b>Form check.</b> <span className="muted">Film a set of squats or deadlifts and get rep-by-rep cues. The video never leaves your phone. <a href="/form?demo=squat">See a sample</a>.</span></li>
+          <li><b>Form check.</b> <span className="muted">Film a set of squats or deadlifts from the side, front or back and get rep-by-rep cues. The video never leaves your phone. <a href="/form?demo=squat">See a sample</a>.</span></li>
         </ul>
         <p className="fine">ROVYM reads your workouts, exercises, routines, body measurements and profile. It only creates a routine when you tap to add one. Your data is analysed in your browser and isn’t stored. <a href="/privacy.html">Privacy</a> · Not affiliated with Hevy.</p>
       </main>

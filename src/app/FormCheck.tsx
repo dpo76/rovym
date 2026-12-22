@@ -13,8 +13,11 @@ type Phase =
   | { k: 'result'; result: FormResult; track: PoseTrack; src: string | null; credit?: string }
   | { k: 'error'; message: string; detail?: string };
 
-export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
-  const [lift, setLift] = useState<Lift>(demo ?? 'squat');
+export type Demo = 'squat' | 'deadlift' | 'squat-front' | 'deadlift-back';
+export const DEMOS: Demo[] = ['squat', 'deadlift', 'squat-front', 'deadlift-back'];
+
+export function FormCheck({ demo }: { demo: Demo | null }) {
+  const [lift, setLift] = useState<Lift>(demo?.startsWith('deadlift') ? 'deadlift' : 'squat');
   const [phase, setPhase] = useState<Phase>({ k: 'pick' });
   const [videos, setVideos] = useState<WorkoutVideo[] | null>(null);
   const [connected, setConnected] = useState<boolean | null>(null);
@@ -25,10 +28,13 @@ export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
   // Demo: a simulated lifter, no video needed.
   useEffect(() => {
     if (!demo) return;
-    const track = synthTrack(demo === 'squat'
-      ? { lift: 'squat', reps: 5, depth: (r) => (r >= 3 ? -13 : 7), lastRepSlowdown: 1.8, noise: 0.002, seed: 4 }
+    const track = synthTrack(
+      demo === 'squat' ? { lift: 'squat', reps: 5, depth: (r) => (r >= 3 ? -13 : 7), lastRepSlowdown: 1.8, noise: 0.002, seed: 4 }
+      : demo === 'squat-front' ? { lift: 'squat', view: 'front', reps: 5, kneeCave: 0.06, noise: 0.002, seed: 5 }
+      : demo === 'deadlift-back' ? { lift: 'deadlift', view: 'back', reps: 4, shift: 0.04, noise: 0.002, seed: 6 }
       : { lift: 'deadlift', reps: 4, hipsFirst: 15, noise: 0.002, seed: 9 });
-    setPhase({ k: 'result', result: analyzeForm(track, demo), track, src: null });
+    const lift = demo.startsWith('deadlift') ? 'deadlift' : 'squat';
+    setPhase({ k: 'result', result: analyzeForm(track, lift), track, src: null });
   }, [demo]);
 
   useEffect(() => {
@@ -146,14 +152,32 @@ export function FormCheck({ demo }: { demo: 'squat' | 'deadlift' | null }) {
             <button className="secondary" onClick={() => { setLift('deadlift'); void check('/samples/deadlift-usmc.mp4', 'deadlift', SAMPLE_CREDIT); }}>Try a real deadlift</button>
             <button className="secondary" onClick={() => { setLift('squat'); void check('/samples/backsquat-usmc.mp4', 'squat', SAMPLE_CREDIT); }}>Try a real squat</button>
           </div>
-          <p className="fine left">Public-domain U.S. Marine Corps training footage. The squat is filmed at an angle, so you’ll see how ROVYM handles that.</p>
+          <p className="fine left">Public-domain U.S. Marine Corps training footage: the deadlift from the side, the squat from an angle behind.</p>
         </section>
 
         <p className="fine left">Your video is checked on this device and is never uploaded or stored. Form cues only: if something hurts, stop and see a professional.</p>
-        <a className="link-small" href={`/form?demo=${lift}`}>See a sample {lift} check</a>
+        <p className="fine left">Simulated samples: <a href={`/form?demo=${lift}`}>{lift} from the side</a> · <a href={lift === 'squat' ? '/form?demo=squat-front' : '/form?demo=deadlift-back'}>{lift} from the {lift === 'squat' ? 'front' : 'back'}</a></p>
       </main>
     </div>
   );
+}
+
+const VIEW_NAME = { side: 'side view', angled: 'angled side view', 'three-quarter': 'three-quarter view', front: 'front view', back: 'back view' } as const;
+
+/** What this camera angle could and couldn't check, in plain words. */
+function viewFooter(r: FormResult): string {
+  const spine = r.lift === 'deadlift' ? 'ROVYM can’t see the curve of your spine from joint points, so it doesn’t judge back rounding. ' : '';
+  switch (r.view) {
+    case 'front':
+    case 'back':
+      return r.lift === 'deadlift'
+        ? `Seen from the ${r.view}, ROVYM checks hips, knees, a tilting bar and side-to-side balance. Film from the side to check bar path and lockout. ${spine}`
+        : `Seen from the ${r.view}, ROVYM checks depth, hips, knees and side-to-side balance. Film from the side to check balance over your feet and chest position. `;
+    case 'three-quarter':
+      return 'Filmed at an angle, ROVYM checks depth, hips and bar speed only. Film from the side, front or back to check more. ' + spine;
+    default:
+      return 'Angles are estimates from a 2D video, give or take about 5°. ' + spine;
+  }
 }
 
 const SAMPLE_CREDIT = 'Video: U.S. Marine Corps, via DVIDS (public domain). No endorsement implied.';
@@ -211,12 +235,14 @@ function FormResultView({ result, track, src, credit, demo, onAgain }: { result:
       else { clock.current = (clock.current + (now - last) / 1000) % Math.max(0.1, duration); }
       last = now;
       const cv = canvasRef.current;
-      if (cv) drawSkeleton(cv, track, clock.current, result.side, !v);
+      // From the side, the near side is highlighted; facing the camera, both sides are.
+      const both = result.view === 'front' || result.view === 'back' || result.view === 'three-quarter';
+      if (cv) drawSkeleton(cv, track, clock.current, both ? 'both' : result.side, !v);
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [track, result.side, duration]);
+  }, [track, result.side, result.view, duration]);
 
   const aspect = track.width / track.height;
   const card = result.cards[i];
@@ -228,7 +254,7 @@ function FormResultView({ result, track, src, credit, demo, onAgain }: { result:
         <div>
           <a className="wordmark" href={demo ? '/' : '/app'} aria-label="ROVYM home"><Logo height={15} /></a>
           <h1 className="title">{result.lift === 'squat' ? 'Squat' : 'Deadlift'} form check</h1>
-          <span className="range-dates">{result.ok ? `${result.reps.length} rep${result.reps.length === 1 ? '' : 's'} found` : "Couldn't judge this one"}{demo ? ' · sample' : ''}</span>
+          <span className="range-dates">{result.ok ? `${result.reps.length} rep${result.reps.length === 1 ? '' : 's'} found` : "Couldn't judge this one"}{result.ok && result.view ? ` · ${VIEW_NAME[result.view]}` : ''}{demo ? ' · sample' : ''}</span>
         </div>
         <div className="top-right">
           <div className="count" aria-live="polite">{i + 1} of {n}</div>
@@ -287,8 +313,7 @@ function FormResultView({ result, track, src, credit, demo, onAgain }: { result:
       <footer className="bottom">
         {!result.ok && <button className="primary" onClick={demo ? () => { window.location.href = '/form'; } : onAgain}>Try another video</button>}
         <div className="fine">
-          {result.ok ? 'Angles are estimates from a 2D video, give or take about 5°. ' : ''}
-          {result.lift === 'deadlift' && result.ok ? 'ROVYM can’t see the curve of your spine from joint points, so it doesn’t judge back rounding. ' : ''}
+          {result.ok ? viewFooter(result) : ''}
           {demo ? 'Sample: a simulated lifter, not a real video.' : credit ? credit : 'Your video stayed on this device.'}
           {card?.tone === 'watch' ? ' Form cues only: if something hurts, stop and see a professional.' : ''}
         </div>
@@ -332,7 +357,7 @@ const BONES: [number, number][] = [
 ];
 const LEFT = new Set<number>([P.lShoulder, P.lElbow, P.lWrist, P.lHip, P.lKnee, P.lAnkle, P.lHeel, P.lToe]);
 
-function drawSkeleton(cv: HTMLCanvasElement, track: PoseTrack, t: number, side: 'left' | 'right', solo: boolean) {
+function drawSkeleton(cv: HTMLCanvasElement, track: PoseTrack, t: number, side: 'left' | 'right' | 'both', solo: boolean) {
   const r = cv.getBoundingClientRect();
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
@@ -349,7 +374,7 @@ function drawSkeleton(cv: HTMLCanvasElement, track: PoseTrack, t: number, side: 
   }
   const f = nearest(track, t);
   if (!f?.pts) return;
-  const near = (i: number) => (side === 'left') === LEFT.has(i);
+  const near = (i: number) => side === 'both' || (side === 'left') === LEFT.has(i);
   for (const pass of [false, true]) {
     for (const [a, b] of BONES) {
       const isNear = near(a) && near(b);
