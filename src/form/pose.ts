@@ -110,6 +110,9 @@ export async function readPoses(
         delete cached[delegate];
       }
     }
+    if (/activeTexture|webgl/i.test(String((lastError as Error)?.message ?? lastError))) {
+      throw new FormVideoError('This browser has graphics acceleration (WebGL) turned off, which body tracking needs. Turn it on, or try another browser.');
+    }
     throw lastError instanceof Error ? lastError : new Error(String(lastError));
   } catch (e) {
     if ((e as Error).name === 'AbortError' || e instanceof FormVideoError) throw e;
@@ -122,7 +125,7 @@ export async function readPoses(
 }
 
 /**
- * Reads the video while it plays, up to three times normal speed, which is far quicker than jumping to every
+ * Reads the video while it plays, up to five times normal speed, which is far quicker than jumping to every
  * frame. Speed is set so the tracking keeps up. Returns what it managed to read; gaps are filled in afterwards.
  */
 async function playThrough(video: HTMLVideoElement, duration: number, fps: number, detect: (t: number) => PoseFrame, onProgress: (pct: number, label: string) => void, signal?: AbortSignal): Promise<PoseFrame[]> {
@@ -133,7 +136,9 @@ async function playThrough(video: HTMLVideoElement, duration: number, fps: numbe
   const t0 = performance.now();
   detect(video.currentTime); detect(video.currentTime);
   let cost = (performance.now() - t0) / 2;
-  const speed = () => Math.min(3, 1000 / (cost * 1.35 + 8) / fps);
+  // Lowered when the device can't decode or show frames that fast, seen as frames arriving too far apart.
+  let limit = 5;
+  const speed = () => Math.min(limit, 1000 / (cost * 1.35 + 8) / fps);
   if (speed() < 0.5) return got; // too slow to keep up: jumping frame to frame is steadier
   video.playbackRate = speed();
   return new Promise((resolve, reject) => {
@@ -162,6 +167,7 @@ async function playThrough(video: HTMLVideoElement, duration: number, fps: numbe
           const at = performance.now();
           got.push(detect(meta.mediaTime));
           cost = cost * 0.8 + (performance.now() - at) * 0.2;
+          if (meta.mediaTime - last > 1.7 / fps) limit = Math.max(0.75, Math.min(limit, video.playbackRate) * 0.85);
           const want = speed();
           if (Math.abs(want - video.playbackRate) > 0.25) video.playbackRate = Math.max(0.5, want);
           if (got.length % 3 === 0) onProgress(meta.mediaTime / duration, `Finding your joints · ${Math.min(99, Math.round((meta.mediaTime / duration) * 100))}%`);
