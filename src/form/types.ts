@@ -1,6 +1,8 @@
 // Shapes for ROVYM's form check. Body points come from a pose model (MediaPipe Pose,
 // 33 points) as fractions of the frame: x from the left edge, y from the top.
 
+import type { PatternId } from './catalog';
+
 export type Lift = 'squat' | 'deadlift';
 
 export interface Point {
@@ -15,7 +17,11 @@ export interface PoseFrame {
   t: number;
   /** 33 MediaPipe pose points, or null when no person was found in this frame */
   pts: Point[] | null;
+  /** the same 33 points as estimated 3D positions in metres (hips at the centre, y pointing down), when available */
+  world?: Point3[] | null;
 }
+
+export interface Point3 { x: number; y: number; z: number; v: number }
 
 export interface PoseTrack {
   frames: PoseFrame[];
@@ -55,7 +61,9 @@ export interface RepMetrics {
 export type View = 'side' | 'angled' | 'three-quarter' | 'front' | 'back';
 
 export interface FormResult {
-  lift: Lift;
+  lift: PatternId;
+  /** the exercise as the user knows it */
+  name?: string;
   view?: View;
   ok: boolean;
   /** why the video couldn't be judged, when ok is false */

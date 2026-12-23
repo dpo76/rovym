@@ -12,8 +12,10 @@ export const MAX_SECONDS = 90;
 
 export class FormVideoError extends Error {}
 
+type Mark = { x: number; y: number; z: number; visibility?: number };
+
 type Landmarker = {
-  detectForVideo(v: HTMLVideoElement | ImageData, ms: number): { landmarks: { x: number; y: number; z: number; visibility?: number }[][] };
+  detectForVideo(v: HTMLVideoElement | ImageData, ms: number): { landmarks: Mark[][]; worldLandmarks?: Mark[][] };
   close(): void;
 };
 
@@ -143,7 +145,13 @@ async function track(video: HTMLVideoElement, pose: Landmarker, duration: number
     const out = pose.detectForVideo(input, stamp);
     lastStamp = Math.max(lastStamp, stamp);
     const lm = out.landmarks[0];
-    frames.push({ t, pts: lm ? lm.map((p) => ({ x: p.x, y: p.y, v: p.visibility ?? 1 })) : null });
+    const wl = out.worldLandmarks?.[0];
+    frames.push({
+      t,
+      pts: lm ? lm.map((p) => ({ x: p.x, y: p.y, v: p.visibility ?? 1 })) : null,
+      // The 3D estimate has no visibility of its own in some versions, so it borrows the 2D one.
+      world: lm && wl ? wl.map((p, k) => ({ x: p.x, y: p.y, z: p.z, v: lm[k]?.visibility ?? 1 })) : null,
+    });
     if (i % 3 === 0) {
       onProgress((i + 1) / total, `Finding your joints · frame ${i + 1} of ${total}`);
       // Let the screen update between frames.

@@ -80,7 +80,7 @@ export function analyzeForm(track: PoseTrack, lift: Lift): FormResult {
     if (!fr.reps.length) {
       const other = frontal(frames, W, H, lift === 'squat' ? 'deadlift' : 'squat', view);
       if (other.reps.length) {
-        return fail(lift === 'squat' ? 'This looks like a deadlift, not a squat. Pick Deadlift and try again.' : 'This looks like a squat, not a deadlift. Pick Squat and try again.', side);
+        return fail(lift === 'squat' ? 'This looks like a deadlift, not a squat. Change the exercise to Deadlift.' : 'This looks like a squat, not a deadlift. Change the exercise to Squat.', side);
       }
       return fail(lift === 'squat' ? 'No full squat reps found in this video.' : 'No full deadlift reps found in this video.', side);
     }
@@ -97,7 +97,7 @@ export function analyzeForm(track: PoseTrack, lift: Lift): FormResult {
   if (!result.reps.length) {
     const other = lift === 'squat' ? deadlift(ctx) : squat(ctx);
     if (other.reps.length) {
-      return fail(lift === 'squat' ? 'This looks like a deadlift, not a squat. Pick Deadlift and try again.' : 'This looks like a squat, not a deadlift. Pick Squat and try again.', side);
+      return fail(lift === 'squat' ? 'This looks like a deadlift, not a squat. Change the exercise to Deadlift.' : 'This looks like a squat, not a deadlift. Change the exercise to Squat.', side);
     }
     return fail(lift === 'squat' ? 'No full squat reps found in this video.' : 'No full deadlift reps found in this video.', side);
   }

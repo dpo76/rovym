@@ -132,10 +132,10 @@ describe('refuses to guess', () => {
   test('the wrong lift is named instead of judged', () => {
     const a = analyzeForm(synthTrack({ lift: 'squat' }), 'deadlift');
     expect(a.ok).toBe(false);
-    expect(a.problem).toBe('This looks like a squat, not a deadlift. Pick Squat and try again.');
+    expect(a.problem).toBe('This looks like a squat, not a deadlift. Change the exercise to Squat.');
     const b = analyzeForm(synthTrack({ lift: 'deadlift' }), 'squat');
     expect(b.ok).toBe(false);
-    expect(b.problem).toBe('This looks like a deadlift, not a squat. Pick Deadlift and try again.');
+    expect(b.problem).toBe('This looks like a deadlift, not a squat. Change the exercise to Deadlift.');
   });
 
   test('standing still has no reps', () => {

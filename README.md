@@ -21,11 +21,17 @@ ROVYM is an AI lifting coach for [Hevy](https://www.hevy.com). It reads your Hev
 3. **Swipe through the verdicts**, then a plan that orders the fixes.
 4. **Act on it:** "Add to my routines" creates the suggested routine in Hevy, after you confirm.
 5. **Share** any verdict as a 1080×1920 story or 1080×1080 square image.
-6. **Form check** (`/form`): film a set of squats or deadlifts, or pick a video already attached to a Hevy workout, and get rep-by-rep cues. Body tracking runs on the device; the video is never uploaded or stored. Sample: https://rovym.app/form?demo=squat
+6. **Form check** (`/form`): film a set of almost any lift, or pick a video already attached to a Hevy workout, and get rep-by-rep cues. ROVYM works out the exercise from the movement and asks when two look alike. Body tracking runs on the device; the video is never uploaded or stored. Sample: https://rovym.app/form?demo=squat
 
 ### Form check
 
-ROVYM works out where the camera was and checks what that view can show:
+**Identifying the exercise** (`identify.ts`): joint angles over the set narrow it to a short list of movement patterns. Some exercises trace the same path (a shoulder press and a lat pulldown), so unless the match is distinctive ROVYM asks. For a Hevy video, the exercises logged in that workout usually settle it.
+
+**Coverage** (`catalog.ts`): more than 180 exercise names in 32 movement patterns. The squat and deadlift have their own detailed checks (below). The other 30 patterns share one engine (`moves.ts`): range at each end of the rep, joints that should stay still, torso swing, range shrinking late in the set, lowering speed, left/right travel, and a slow last rep. Not covered: holds, carries, Olympic lifts, cardio, seated calf raises.
+
+**How far it's been tested:** the squat, deadlift, shoulder press, lat pulldown and cable row have been run on real footage. The other patterns have only been tested on simulated lifters.
+
+For the squat and deadlift, ROVYM works out where the camera was and checks what that view can show:
 
 | View | Squat | Deadlift |
 |---|---|---|
@@ -59,7 +65,7 @@ src/engine/   analysis engine (pure TypeScript, no dependencies)
   stats.ts      Epley e1RM, linear fit, helpers
   format.ts     units, rounding to 5 lb / 2.5 kg, dates
   sample.ts     deterministic sample history for demo and tests
-src/form/     form check: rep detection and rules (analyze.ts), simulated lifters for tests and the demo (synth.ts), in-browser pose reading (pose.ts)
+src/form/     form check: exercise names (catalog.ts), identification (identify.ts), squat and deadlift rules (analyze.ts), every other movement (moves.ts), simulated lifters for tests and the demo (synth.ts), in-browser pose reading (pose.ts)
 src/app/      React front end (check-in, charts, share images, routine sheet, form check)
 worker/       Cloudflare Worker: Hevy OAuth, read-only proxy, routine creation
 test/         engine and worker tests (vitest)
@@ -74,7 +80,7 @@ test/         engine and worker tests (vitest)
 
 ```bash
 npm install
-npm test                      # 67 tests: engine, coaching rules, form check (simulated and real footage, every view), OAuth/proxy flow, security
+npm test                      # 167 tests: engine, coaching rules, form check (simulated and real footage, every view), OAuth/proxy flow, security
 npm run dev                   # front end only; open http://localhost:5173/app?demo=1
 
 cp .dev.vars.example .dev.vars   # add your Hevy client secret and a random SESSION_SECRET

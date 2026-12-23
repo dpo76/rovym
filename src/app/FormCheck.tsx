@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { analyzeForm, FILMING_TIPS } from '../form/analyze';
+import { analyzeForm } from '../form/analyze';
+import { EXERCISES, PATTERN_NAME, patternFor, searchExercises, type Exercise } from '../form/catalog';
+import { checkForm, identify, shortlist } from '../form/identify';
 import { synthTrack } from '../form/synth';
 import { FormVideoError, MAX_SECONDS, readPoses, warmUp } from '../form/pose';
-import { P, type FormCard, type FormResult, type Lift, type PoseTrack } from '../form/types';
+import { P, type FormCard, type FormResult, type PoseTrack } from '../form/types';
 import { listWorkoutVideos, NotConnected, workoutVideoUrl, type WorkoutVideo } from './data';
 import { Logo } from './Logo';
 import { C, TONE } from './theme';
@@ -10,6 +12,7 @@ import { C, TONE } from './theme';
 type Phase =
   | { k: 'pick' }
   | { k: 'reading'; pct: number; label: string }
+  | { k: 'which'; choices: Exercise[]; track: PoseTrack; src: string; credit?: string; again?: boolean }
   | { k: 'result'; result: FormResult; track: PoseTrack; src: string | null; credit?: string }
   | { k: 'error'; message: string; detail?: string };
 
@@ -17,7 +20,8 @@ export type Demo = 'squat' | 'deadlift' | 'squat-front' | 'deadlift-back';
 export const DEMOS: Demo[] = ['squat', 'deadlift', 'squat-front', 'deadlift-back'];
 
 export function FormCheck({ demo }: { demo: Demo | null }) {
-  const [lift, setLift] = useState<Lift>(demo?.startsWith('deadlift') ? 'deadlift' : 'squat');
+  /** null = work it out from the video */
+  const [chosen, setChosen] = useState<Exercise | null>(null);
   const [phase, setPhase] = useState<Phase>({ k: 'pick' });
   const [videos, setVideos] = useState<WorkoutVideo[] | null>(null);
   const [connected, setConnected] = useState<boolean | null>(null);
@@ -50,14 +54,20 @@ export function FormCheck({ demo }: { demo: Demo | null }) {
 
   useEffect(() => () => { abort.current?.abort(); if (objectUrl.current) URL.revokeObjectURL(objectUrl.current); }, []);
 
-  async function check(src: string, as: Lift = lift, credit?: string) {
+  async function check(src: string, o: { as?: Exercise | null; logged?: string[]; credit?: string } = {}) {
+    const as = o.as === undefined ? chosen : o.as;
+    const credit = o.credit;
     abort.current?.abort();
     const ctl = new AbortController();
     abort.current = ctl;
     setPhase({ k: 'reading', pct: 0, label: 'Getting ready' });
     try {
       const { track } = await readPoses(src, (pct, label) => setPhase({ k: 'reading', pct, label }), ctl.signal);
-      setPhase({ k: 'result', result: analyzeForm(track, as), track, src, credit });
+      if (as) { setPhase({ k: 'result', result: checkForm(track, as), track, src, credit }); return; }
+      const { pick, choices } = shortlist(identify(track), o.logged);
+      setPhase(pick
+        ? { k: 'result', result: checkForm(track, pick), track, src, credit }
+        : { k: 'which', choices, track, src, credit });
     } catch (e) {
       if ((e as Error).name === 'AbortError') { setPhase({ k: 'pick' }); return; }
       console.error('ROVYM form check failed', e);
@@ -80,8 +90,23 @@ export function FormCheck({ demo }: { demo: Demo | null }) {
     return <Reading pct={phase.pct} label={phase.label} onCancel={() => abort.current?.abort()} />;
   }
 
+  if (phase.k === 'which') {
+    const { track, src, credit } = phase;
+    return <Which choices={phase.choices} again={!!phase.again} onPick={(ex) => setPhase({ k: 'result', result: checkForm(track, ex), track, src, credit })} onCancel={() => setPhase({ k: 'pick' })} />;
+  }
+
   if (phase.k === 'result') {
-    return <FormResultView result={phase.result} track={phase.track} src={phase.src} credit={phase.credit} demo={!!demo} onAgain={() => setPhase({ k: 'pick' })} />;
+    const { track, src, credit } = phase;
+    return (
+      <FormResultView
+        result={phase.result} track={track} src={src} credit={credit} demo={!!demo} onAgain={() => setPhase({ k: 'pick' })}
+        onChange={src ? () => {
+          const now = phase.result.lift;
+          const choices = shortlist(identify(track)).choices.filter((c) => c.pattern !== now);
+          setPhase({ k: 'which', choices, track, src, credit, again: true });
+        } : undefined}
+      />
+    );
   }
 
   return (
@@ -91,7 +116,7 @@ export function FormCheck({ demo }: { demo: Demo | null }) {
         <div>
           <a className="wordmark" href={back} aria-label="ROVYM home"><Logo height={15} /></a>
           <h1 className="title">Form check</h1>
-          <p className="range-dates">Rep-by-rep coaching from a video of your set.</p>
+          <p className="range-dates">Rep-by-rep coaching from a video of your set, for {Math.floor(EXERCISES.length / 10) * 10}+ exercises.</p>
         </div>
       </header>
 
@@ -103,22 +128,20 @@ export function FormCheck({ demo }: { demo: Demo | null }) {
           </div>
         )}
 
-        <section aria-labelledby="lift-h">
-          <h2 id="lift-h" className="form-h">1. The lift</h2>
-          <div className="seg" role="radiogroup" aria-label="Lift">
-            {(['squat', 'deadlift'] as Lift[]).map((l) => (
-              <button key={l} role="radio" aria-checked={lift === l} onClick={() => setLift(l)}>{l === 'squat' ? 'Squat' : 'Deadlift'}</button>
-            ))}
-          </div>
-        </section>
-
         <section aria-labelledby="video-h">
-          <h2 id="video-h" className="form-h">2. The video</h2>
+          <h2 id="video-h" className="form-h">Your video</h2>
           <label className="primary file-pick">
             Record or choose a video
             <input type="file" accept="video/*" className="sr-only" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
-          <p className="fine left">{FILMING_TIPS} One set, under {MAX_SECONDS} seconds.</p>
+          <p className="fine left">One set, under {MAX_SECONDS} seconds, with your hands and feet in frame. ROVYM works out the exercise, and asks if two look alike.</p>
+        </section>
+
+        <section aria-labelledby="lift-h">
+          <h2 id="lift-h" className="form-h">Exercise (optional)</h2>
+          {chosen
+            ? <div className="ex-chosen"><b>{chosen.name}</b><button className="link-small" onClick={() => setChosen(null)}>Clear</button></div>
+            : <ExerciseSearch onPick={setChosen} />}
         </section>
 
         {connected && (
@@ -131,7 +154,7 @@ export function FormCheck({ demo }: { demo: Demo | null }) {
                 <ul className="vid-list">
                   {videos.slice(0, 12).map((v) => (
                     <li key={`${v.workoutId}-${v.index}`}>
-                      <button className="vid" onClick={() => void check(workoutVideoUrl(v))}>
+                      <button className="vid" onClick={() => void check(workoutVideoUrl(v), { as: null, logged: v.exercises })}>
                         <img src={workoutVideoUrl(v, true)} alt="" loading="lazy" width={64} height={64} />
                         <span>
                           <b>{v.title}</b>
@@ -149,14 +172,63 @@ export function FormCheck({ demo }: { demo: Demo | null }) {
         <section aria-labelledby="sample-h">
           <h2 id="sample-h" className="form-h">No video handy?</h2>
           <div className="sample-row">
-            <button className="secondary" onClick={() => { setLift('deadlift'); void check('/samples/deadlift-usmc.mp4', 'deadlift', SAMPLE_CREDIT); }}>Try a real deadlift</button>
-            <button className="secondary" onClick={() => { setLift('squat'); void check('/samples/backsquat-usmc.mp4', 'squat', SAMPLE_CREDIT); }}>Try a real squat</button>
+            <button className="secondary" onClick={() => void check('/samples/deadlift-usmc.mp4', { as: DEADLIFT, credit: SAMPLE_CREDIT })}>Try a real deadlift</button>
+            <button className="secondary" onClick={() => void check('/samples/backsquat-usmc.mp4', { as: SQUAT, credit: SAMPLE_CREDIT })}>Try a real squat</button>
           </div>
           <p className="fine left">Public-domain U.S. Marine Corps training footage: the deadlift from the side, the squat from an angle behind.</p>
         </section>
 
         <p className="fine left">Your video is checked on this device and is never uploaded or stored. Form cues only: if something hurts, stop and see a professional.</p>
-        <p className="fine left">Simulated samples: <a href={`/form?demo=${lift}`}>{lift} from the side</a> · <a href={lift === 'squat' ? '/form?demo=squat-front' : '/form?demo=deadlift-back'}>{lift} from the {lift === 'squat' ? 'front' : 'back'}</a></p>
+        <p className="fine left">Simulated samples: <a href="/form?demo=squat">squat, side</a> · <a href="/form?demo=squat-front">squat, front</a> · <a href="/form?demo=deadlift">deadlift, side</a> · <a href="/form?demo=deadlift-back">deadlift, back</a></p>
+      </main>
+    </div>
+  );
+}
+
+const SQUAT: Exercise = { name: 'Barbell Squat', pattern: 'squat' };
+const DEADLIFT: Exercise = { name: 'Deadlift', pattern: 'deadlift' };
+
+/** Type a few letters, tap the exercise. Names ROVYM doesn't list still work when it recognises the movement. */
+function ExerciseSearch({ onPick }: { onPick: (e: Exercise) => void }) {
+  const [q, setQ] = useState('');
+  const typed = q.trim();
+  const found = typed.length < 2 ? [] : searchExercises(typed).slice(0, 8);
+  const pattern = typed.length < 3 || found.length ? null : patternFor(typed);
+  return (
+    <div className="ex-search">
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search, e.g. lat pulldown" aria-label="Search exercises" autoComplete="off" enterKeyHint="search" />
+      <ul className="ex-list" aria-label="Matching exercises">
+        {found.map((e) => <li key={e.name}><button onClick={() => onPick(e)}>{e.name}</button></li>)}
+        {pattern && <li><button onClick={() => onPick({ name: typed, pattern })}>{typed} <span className="muted small">checked as {PATTERN_NAME[pattern].toLowerCase()}</span></button></li>}
+      </ul>
+      {typed.length >= 3 && !found.length && !pattern && <p className="fine left" role="status">ROVYM doesn’t coach that one yet. Holds, carries, Olympic lifts and cardio aren’t covered.</p>}
+    </div>
+  );
+}
+
+/** Some exercises trace the same path, so the user settles it. */
+function Which({ choices, again, onPick, onCancel }: { choices: Exercise[]; again: boolean; onPick: (e: Exercise) => void; onCancel: () => void }) {
+  return (
+    <div className="screen">
+      <div className="stripe" aria-hidden="true" />
+      <header className="top">
+        <div>
+          <a className="wordmark" href="/app" aria-label="ROVYM home"><Logo height={15} /></a>
+          <h1 className="title">{again ? 'Change the exercise' : 'Which exercise is this?'}</h1>
+          <p className="range-dates">{again ? 'Your video doesn’t need to be read again.' : choices.length ? 'These look alike to body tracking. The best match is first.' : 'ROVYM couldn’t tell from the movement.'}</p>
+        </div>
+      </header>
+      <main className="form-pick">
+        {choices.length > 0 && (
+          <ul className="ex-list big" aria-label="Likely exercises">
+            {choices.map((c, i) => <li key={c.name}><button className={i === 0 && !again ? 'first' : ''} onClick={() => onPick(c)}>{c.name}</button></li>)}
+          </ul>
+        )}
+        <section aria-labelledby="else-h">
+          <h2 id="else-h" className="form-h">{choices.length ? 'Something else' : 'Find it'}</h2>
+          <ExerciseSearch onPick={onPick} />
+        </section>
+        <button className="link-small" onClick={onCancel}>Use a different video</button>
       </main>
     </div>
   );
@@ -166,6 +238,7 @@ const VIEW_NAME = { side: 'side view', angled: 'angled side view', 'three-quarte
 
 /** What this camera angle could and couldn't check, in plain words. */
 function viewFooter(r: FormResult): string {
+  if (r.lift !== 'squat' && r.lift !== 'deadlift') return 'Angles are estimates from one camera, give or take about 10°. ROVYM only reports what this view shows. ';
   const spine = r.lift === 'deadlift' ? 'ROVYM can’t see the curve of your spine from joint points, so it doesn’t judge back rounding. ' : '';
   switch (r.view) {
     case 'front':
@@ -205,7 +278,7 @@ function Reading({ pct, label, onCancel }: { pct: number; label: string; onCance
   );
 }
 
-function FormResultView({ result, track, src, credit, demo, onAgain }: { result: FormResult; track: PoseTrack; src: string | null; credit?: string; demo: boolean; onAgain: () => void }) {
+function FormResultView({ result, track, src, credit, demo, onAgain, onChange }: { result: FormResult; track: PoseTrack; src: string | null; credit?: string; demo: boolean; onAgain: () => void; onChange?: () => void }) {
   const [i, setI] = useState(0);
   const [focus, setFocus] = useState<FormCard | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -253,8 +326,9 @@ function FormResultView({ result, track, src, credit, demo, onAgain }: { result:
       <header className="top">
         <div>
           <a className="wordmark" href={demo ? '/' : '/app'} aria-label="ROVYM home"><Logo height={15} /></a>
-          <h1 className="title">{result.lift === 'squat' ? 'Squat' : 'Deadlift'} form check</h1>
+          <h1 className="title">{result.name ?? PATTERN_NAME[result.lift]}</h1>
           <span className="range-dates">{result.ok ? `${result.reps.length} rep${result.reps.length === 1 ? '' : 's'} found` : "Couldn't judge this one"}{result.ok && result.view ? ` · ${VIEW_NAME[result.view]}` : ''}{demo ? ' · sample' : ''}</span>
+          {onChange && <button className="link-small ex-change" onClick={onChange}>Wrong exercise? Change it</button>}
         </div>
         <div className="top-right">
           <div className="count" aria-live="polite">{i + 1} of {n}</div>
