@@ -6,8 +6,8 @@ import type { PoseFrame, PoseTrack } from './types';
 /** Where the model file is served from. ROVYM hosts its own copy so no third party sees a request. */
 export const MODEL_URL = '/models/pose_landmarker_full.task';
 const WASM_BASE = '/mediapipe';
-/** Frames per second to sample: enough for lifting tempo, fast enough on a phone. */
-const SAMPLE_FPS = 15;
+/** Frames per second to sample. Below about 8 the quickest reps start to go missing. */
+const SAMPLE_FPS = 10;
 export const MAX_SECONDS = 90;
 
 export class FormVideoError extends Error {}
@@ -48,6 +48,14 @@ export function warmUp() {
   landmarker('GPU').catch(() => undefined);
 }
 
+/** Fetches a video on the network whole, once. Otherwise every jump could mean another request. */
+export async function download(src: string, signal?: AbortSignal): Promise<string> {
+  const res = await fetch(src, { signal }).catch((e) => { if ((e as Error).name === 'AbortError') throw e; return null; });
+  const blob = res?.ok ? await res.blob() : null;
+  if (!blob?.size) throw new FormVideoError('The video could not be downloaded. Try again, or choose it from your phone.');
+  return URL.createObjectURL(blob);
+}
+
 export async function readPoses(
   src: string,
   onProgress: (pct: number, label: string) => void,
@@ -81,8 +89,7 @@ export async function readPoses(
 
     stage = 'loading the form coach';
     onProgress(0, 'Loading the form coach (first time only)');
-    // Long videos are sampled a little less often so a check never takes more than a few minutes.
-    const fps = Math.min(SAMPLE_FPS, Math.max(10, MAX_FRAMES / duration));
+    const fps = SAMPLE_FPS;
 
     // Graphics-accelerated tracking first. If this device can't run it (no WebGL), start again on the main
     // processor, handing the model plain pixels copied from each frame.
@@ -114,51 +121,117 @@ export async function readPoses(
   }
 }
 
-const MAX_FRAMES = 450;
+/**
+ * Reads the video while it plays, up to three times normal speed, which is far quicker than jumping to every
+ * frame. Speed is set so the tracking keeps up. Returns what it managed to read; gaps are filled in afterwards.
+ */
+async function playThrough(video: HTMLVideoElement, duration: number, fps: number, detect: (t: number) => PoseFrame, onProgress: (pct: number, label: string) => void, signal?: AbortSignal): Promise<PoseFrame[]> {
+  if (!('requestVideoFrameCallback' in video) || !(await seek(video, 0, 5000))) return [];
+  // The first couple of runs include one-off setup, so they don't count toward the speed test.
+  const got: PoseFrame[] = [detect(video.currentTime)];
+  detect(video.currentTime);
+  const t0 = performance.now();
+  detect(video.currentTime); detect(video.currentTime);
+  let cost = (performance.now() - t0) / 2;
+  const speed = () => Math.min(3, 1000 / (cost * 1.35 + 8) / fps);
+  if (speed() < 0.5) return got; // too slow to keep up: jumping frame to frame is steadier
+  video.playbackRate = speed();
+  return new Promise((resolve, reject) => {
+    let done = false, idle = 0, handle = 0;
+    const finish = (err?: unknown) => {
+      if (done) return;
+      done = true;
+      clearTimeout(idle);
+      video.cancelVideoFrameCallback(handle);
+      video.removeEventListener('ended', ended);
+      video.pause();
+      video.playbackRate = 1;
+      if (err) reject(err); else resolve(got);
+    };
+    const ended = () => finish();
+    // Playback that stalls (screen locked, low power mode) hands over to the slower way.
+    const alive = () => { clearTimeout(idle); idle = window.setTimeout(() => finish(), 4000); };
+    const next = () => { handle = video.requestVideoFrameCallback(onFrame); };
+    const onFrame = (_: number, meta: { mediaTime: number }) => {
+      if (done) return;
+      if (signal?.aborted) return finish(new DOMException('Cancelled', 'AbortError'));
+      alive();
+      const last = got[got.length - 1].t;
+      if (meta.mediaTime - last >= 1 / fps - 0.012) {
+        try {
+          const at = performance.now();
+          got.push(detect(meta.mediaTime));
+          cost = cost * 0.8 + (performance.now() - at) * 0.2;
+          const want = speed();
+          if (Math.abs(want - video.playbackRate) > 0.25) video.playbackRate = Math.max(0.5, want);
+          if (got.length % 3 === 0) onProgress(meta.mediaTime / duration, `Finding your joints · ${Math.min(99, Math.round((meta.mediaTime / duration) * 100))}%`);
+        } catch (e) { return finish(e); }
+      }
+      next();
+    };
+    video.addEventListener('ended', ended);
+    alive();
+    next();
+    video.play().catch(() => finish());
+  });
+}
 
 async function track(video: HTMLVideoElement, pose: Landmarker, duration: number, fps: number, onProgress: (pct: number, label: string) => void, signal: AbortSignal | undefined, pixels: boolean): Promise<PoseFrame[]> {
-  const frames: PoseFrame[] = [];
   // For the pixel path: frames scaled to at most 640 px wide (the model works at 256 px anyway).
   const scale = Math.min(1, 640 / video.videoWidth);
   const canvas = pixels ? document.createElement('canvas') : null;
   const g = canvas?.getContext('2d', { willReadFrequently: true }) ?? null;
   if (canvas) { canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale); }
-  const step = 1 / fps;
-  const total = Math.floor(duration / step) + 1;
-  // Timestamps must keep increasing across runs of the same landmarker.
-  const base = (lastStamp += 1000);
+  const detect = (t: number): PoseFrame => {
+    let input: HTMLVideoElement | ImageData = video;
+    if (canvas && g) { g.drawImage(video, 0, 0, canvas.width, canvas.height); input = g.getImageData(0, 0, canvas.width, canvas.height); }
+    // Timestamps must keep increasing for as long as the same landmarker is used.
+    const out = pose.detectForVideo(input, (lastStamp += Math.round(1000 / fps)));
+    const lm = out.landmarks[0], wl = out.worldLandmarks?.[0];
+    return {
+      t,
+      pts: lm ? lm.map((p) => ({ x: p.x, y: p.y, v: p.visibility ?? 1 })) : null,
+      // The 3D estimate has no visibility of its own in some versions, so it borrows the 2D one.
+      world: lm && wl ? wl.map((p, k) => ({ x: p.x, y: p.y, z: p.z, v: lm[k]?.visibility ?? 1 })) : null,
+    };
+  };
+
+  const played = await playThrough(video, duration, fps, detect, onProgress, signal);
+
+  // Anything playback skipped is read by jumping to it. When playback wasn't possible, that's every frame.
+  const todo = missingTimes(played.map((f) => f.t), duration, fps);
+  const extra: PoseFrame[] = [];
   let missed = 0;
-  for (let i = 0; i < total; i++) {
+  for (let i = 0; i < todo.length; i++) {
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    const t = Math.min(i * step, duration - 0.001);
+    const t = todo[i];
     if (!(await seek(video, t, 5000))) {
       // A frame that never arrives is skipped, not waited on forever.
-      frames.push({ t, pts: null });
+      extra.push({ t, pts: null });
       if (++missed >= 8 && missed > i / 4) {
         throw new FormVideoError("This phone couldn't step through the video frame by frame. Try a shorter clip, or record in 1080p instead of 4K.");
       }
       continue;
     }
-    let input: HTMLVideoElement | ImageData = video;
-    if (canvas && g) { g.drawImage(video, 0, 0, canvas.width, canvas.height); input = g.getImageData(0, 0, canvas.width, canvas.height); }
-    const stamp = base + Math.round(t * 1000) + i;
-    const out = pose.detectForVideo(input, stamp);
-    lastStamp = Math.max(lastStamp, stamp);
-    const lm = out.landmarks[0];
-    const wl = out.worldLandmarks?.[0];
-    frames.push({
-      t,
-      pts: lm ? lm.map((p) => ({ x: p.x, y: p.y, v: p.visibility ?? 1 })) : null,
-      // The 3D estimate has no visibility of its own in some versions, so it borrows the 2D one.
-      world: lm && wl ? wl.map((p, k) => ({ x: p.x, y: p.y, z: p.z, v: lm[k]?.visibility ?? 1 })) : null,
-    });
+    extra.push(detect(t));
     if (i % 3 === 0) {
-      onProgress((i + 1) / total, `Finding your joints · frame ${i + 1} of ${total}`);
+      onProgress((i + 1) / todo.length, `Finding your joints · frame ${i + 1} of ${todo.length}`);
       // Let the screen update between frames.
       await new Promise((r) => setTimeout(r, 0));
     }
   }
-  return frames;
+  return [...played, ...extra].sort((a, b) => a.t - b.t);
+}
+
+/** Times still to read so that no gap is much longer than one sample. */
+export function missingTimes(have: number[], duration: number, fps: number): number[] {
+  const step = 1 / fps, out: number[] = [];
+  let last = -step;
+  for (const t of [...have, duration]) {
+    if (t - last > step * 2.1) for (let x = last + step; x < t - step * 0.5; x += step) out.push(Math.min(x, duration - 0.001));
+    last = t;
+  }
+  return out;
 }
 
 let lastStamp = 0;

@@ -3,7 +3,7 @@ import { analyzeForm } from '../form/analyze';
 import { EXERCISES, PATTERN_NAME, patternFor, searchExercises, type Exercise } from '../form/catalog';
 import { checkForm, identify, shortlist } from '../form/identify';
 import { synthTrack } from '../form/synth';
-import { FormVideoError, MAX_SECONDS, readPoses, warmUp } from '../form/pose';
+import { download, FormVideoError, MAX_SECONDS, readPoses, warmUp } from '../form/pose';
 import { P, type FormCard, type FormResult, type PoseTrack } from '../form/types';
 import { listWorkoutVideos, NotConnected, workoutVideoUrl, type WorkoutVideo } from './data';
 import { Logo } from './Logo';
@@ -62,6 +62,12 @@ export function FormCheck({ demo }: { demo: Demo | null }) {
     abort.current = ctl;
     setPhase({ k: 'reading', pct: 0, label: 'Getting ready' });
     try {
+      if (!src.startsWith('blob:')) {
+        setPhase({ k: 'reading', pct: 0, label: 'Downloading your video' });
+        src = await download(src, ctl.signal);
+        if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+        objectUrl.current = src;
+      }
       const { track } = await readPoses(src, (pct, label) => setPhase({ k: 'reading', pct, label }), ctl.signal);
       if (as) { setPhase({ k: 'result', result: checkForm(track, as), track, src, credit }); return; }
       const { pick, choices } = shortlist(identify(track), o.logged);

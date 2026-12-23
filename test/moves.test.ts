@@ -49,6 +49,7 @@ describe('faults', () => {
     expect(watch(run('curl', { up: 0.4 }))).toContain('tempo');
     expect(watch(run('bench', { down: 0.4 }))).toContain('tempo');
   });
+  test('an even set gets no slow-last-rep note', () => { expect(run('bench', { noise: 0.01 }).cards.map((c) => c.id)).not.toContain('speed'); });
   test('range shrinking late in the set', () => {
     const r = run('leg-extension', { reps: 8, at: (rep, b) => (rep >= 6 ? { ...b, knee: 140 } : b) });
     expect(r.cards.find((c) => c.id === 'range')?.head).toBe('Your range shrinks');

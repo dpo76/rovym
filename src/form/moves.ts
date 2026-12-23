@@ -573,7 +573,9 @@ export function analyzeMove(track: PoseTrack, pattern: keyof typeof SPECS, name 
   // A slow last rep.
   if (n >= 3) {
     const first = (reps[0].up + reps[1].up) / 2, last = reps[n - 1];
-    if (last.up >= first * 1.6 && last.up - first >= 0.4) watch.push({
+    // The whole trip from turning point to finish has to be slower too, so one jittery frame can't cause this.
+    const trip = (r: RepMetrics) => (spec.effort === 'out' ? r.bottom - r.start : r.end - r.bottom);
+    if (last.up >= first * 1.6 && last.up - first >= 0.4 && trip(last) >= ((trip(reps[0]) + trip(reps[1])) / 2) * 1.4) watch.push({
       id: 'speed', tone: 'info', tag: 'NOTE', area: 'SPEED', head: 'Your last rep', hi: `took ${(last.up / first).toFixed(1)}× as long.`,
       evidence: [{ b: `Reps 1–2: ${first.toFixed(1)} s`, t: 'on the hard half' }, { b: `Rep ${n}: ${last.up.toFixed(1)} s`, t: '' }],
       tryLabel: 'READ IT', tryText: "That's close to your limit. Fine for a last set; stop there if form slipped on that rep.", at: { t: last.bottom, rep: n },

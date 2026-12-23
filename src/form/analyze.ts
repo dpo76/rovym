@@ -245,7 +245,7 @@ function deadlift(c: Ctx): { reps: RepMetrics[]; cards: FormCard[] } {
   if (!(travel > 0.3)) return { reps, cards: [] };
 
   // A rep is one pull: bar from the floor to lockout.
-  for (const seg of pulls(y, (v) => v > floor - 0.15 * travel, (v) => v < top + 0.15 * travel)) {
+  for (const seg of pulls(y, c.t, (v) => v > floor - 0.15 * travel, (v) => v < top + 0.15 * travel)) {
     const s = seg.s, e = seg.e;
     // A deadlift starts with the hands below the hips (a squat keeps them up at the shoulders).
     if (!(c.wr[s] && c.hip[s] && c.wr[s]!.y > c.hip[s]!.y)) continue;
@@ -510,7 +510,7 @@ function frontDeadlift(c: FCtx, view: View): { reps: RepMetrics[]; cards: FormCa
   const floor = percentile(y, 95), top = percentile(y, 5), travel = floor - top;
   const reps: RepMetrics[] = [];
   if (!(travel > 0.3)) return { reps, cards: [] };
-  for (const seg of pulls(y, (v) => v > floor - 0.15 * travel, (v) => v < top + 0.15 * travel)) {
+  for (const seg of pulls(y, c.t, (v) => v > floor - 0.15 * travel, (v) => v < top + 0.15 * travel)) {
     const s = seg.s, e = seg.e;
     if (!(c.wr[s] && c.hip[s] && c.wr[s]!.y > c.hip[s]!.y)) continue; // a deadlift starts with the hands below the hips
     const hy = c.hip.map((p) => (p ? p.y : NaN));
@@ -696,7 +696,7 @@ function cycles(y: number[], isUp: (v: number) => boolean, isDown: (v: number) =
 }
 
 /** Floor → top pulls (deadlift): last floor frame, first frame at the top, and the next floor frame. */
-function pulls(y: number[], isLow: (v: number) => boolean, isHigh: (v: number) => boolean) {
+function pulls(y: number[], t: number[], isLow: (v: number) => boolean, isHigh: (v: number) => boolean) {
   const out: { s: number; h: number; e: number }[] = [];
   let lastLow = -1, k = 0;
   while (k < y.length) {
@@ -705,7 +705,11 @@ function pulls(y: number[], isLow: (v: number) => boolean, isHigh: (v: number) =
     if (Number.isFinite(v) && isHigh(v) && lastLow >= 0) {
       let j = k;
       while (j < y.length && !(Number.isFinite(y[j]) && isLow(y[j]))) j++;
-      out.push({ s: lastLow, h: k, e: Math.min(j, y.length - 1) });
+      // A clip that ends before the bar comes down: only a rep if the top is clearly held. Otherwise it's
+      // often the lifter letting go and standing up as the video ends.
+      let seen = k;
+      while (seen + 1 < y.length && Number.isFinite(y[seen + 1])) seen++;
+      if (j < y.length || t[seen] - t[k] >= 0.6) out.push({ s: lastLow, h: k, e: Math.min(j, y.length - 1) });
       lastLow = -1;
       k = j;
       continue;
