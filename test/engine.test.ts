@@ -67,6 +67,16 @@ describe('coach on the sample history (lbs)', () => {
   });
 });
 
+test('a grinding lift is never praised as climbing steadily, whatever the range', () => {
+  for (const weeks of [8, 10, 12, 26]) {
+    const r = coach({ ...h, unit: 'lbs', range: defaultRange(h.workouts, weeks) });
+    const deadlift = r.cards.filter((c) => c.area === 'DEADLIFT (BARBELL)');
+    expect(deadlift.map((c) => c.tone)).toEqual(['watch']);
+    expect(r.share).toBeTruthy();
+    expect(textOf(r)).not.toMatch(/NaN|undefined|Infinity|null/);
+  }
+});
+
 describe('demo dates', () => {
   const day = 86_400_000;
   test('the sample ends within the past week, on a Tuesday', () => {

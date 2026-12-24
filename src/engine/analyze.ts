@@ -414,7 +414,9 @@ export function coach(input: CoachInput): CoachResult {
     void last;
   } else {
     // Steadiest climber: a real trend, not one lucky jump.
+    // A lift that is grinding gets the watch card below, not praise for climbing.
     const climbers = lifts
+      .filter((l) => !findGrind(l))
       .map((l) => ({ l, fit: linearFit(l.sessions.map((s) => s.day), l.sessions.map((s) => s.e1rm)), jump: biggestJump(l) }))
       .filter((c) => c.fit.slope > 0 && c.fit.r2 >= 0.5 && bestRecent(c.l).e1rm > c.l.sessions[0].e1rm * 1.03)
       .map((c) => ({ ...c, score: c.fit.r2 * (bestRecent(c.l).e1rm - c.l.sessions[0].e1rm) * (c.jump.share > 0.6 ? 0.3 : 1) }))
