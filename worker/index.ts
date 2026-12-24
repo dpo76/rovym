@@ -33,12 +33,12 @@ const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy': [
     "default-src 'none'",
     // 'wasm-unsafe-eval' lets the in-browser form check run its WebAssembly pose model. It does not allow JavaScript eval.
-    // The Cloudflare entries are its Web Analytics script and the one address it reports to. Nothing else third-party may load.
+    // The Cloudflare entries are its Web Analytics script, which reports back to this site's own /cdn-cgi/rum. Nothing else third-party may load.
     "script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/",
     "style-src 'self'",
     "font-src 'self' data:",
     "img-src 'self' data: blob:",
-    "connect-src 'self' https://cloudflareinsights.com/cdn-cgi/rum",
+    "connect-src 'self'",
     "media-src 'self' blob:",
     "manifest-src 'self'",
     "base-uri 'self'",

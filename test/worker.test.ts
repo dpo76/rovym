@@ -192,9 +192,9 @@ describe('workout videos', () => {
     expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
     expect(csp).not.toContain("'unsafe-eval'");
     expect(csp).toContain("media-src 'self' blob:");
-    expect(csp).toContain("connect-src 'self' https://cloudflareinsights.com/cdn-cgi/rum;");
+    expect(csp).toContain("connect-src 'self';");
     // Cloudflare Web Analytics is the only third party allowed anywhere in the policy.
     const hosts = [...csp.matchAll(/https:\/\/([^/\s;]+)/g)].map((m) => m[1]);
-    expect(new Set(hosts)).toEqual(new Set(['static.cloudflareinsights.com', 'cloudflareinsights.com']));
+    expect(new Set(hosts)).toEqual(new Set(['static.cloudflareinsights.com']));
   });
 });
