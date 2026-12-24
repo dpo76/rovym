@@ -95,7 +95,7 @@ export async function createRoutine(routine: unknown): Promise<{ ok: true; title
   if (res.status === 401 && (await refresh())) res = await send();
   if (res.ok) return { ok: true, title: (routine as { title: string }).title };
   if (res.status === 401) return { ok: false, message: 'Your Hevy connection expired. Reconnect and try again.' };
-  if (res.status === 403) return { ok: false, message: 'Hevy did not allow this. Reconnect to grant routine access.' };
+  if (res.status === 403) return { ok: false, message: 'Hevy didn’t save this routine. Free Hevy accounts can have up to 4 routines, so you may need to remove one first. If you have room, disconnect and connect again.' };
   return { ok: false, message: `Hevy could not save the routine (${res.status}).` };
 }
 

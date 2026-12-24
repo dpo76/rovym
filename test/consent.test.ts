@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { allowBodyweight, bodyweightAllowed, forgetBodyweight } from '../src/app/consent';
-import { disconnect, loadBodyweight, loadHevy } from '../src/app/data';
+import { createRoutine, disconnect, loadBodyweight, loadHevy } from '../src/app/data';
 import { coach } from '../src/engine/analyze';
 import { sampleHistory } from '../src/engine/sample';
 
@@ -64,4 +64,11 @@ test('the comparison appears only with weights, and never on the share card', ()
   expect(JSON.stringify(on.cards)).toContain('bodyweight');
   expect(JSON.stringify(off.cards)).not.toContain('bodyweight');
   expect(JSON.stringify(on.share)).not.toContain('bodyweight');
+});
+
+test('a full routine list on a free Hevy account is explained', async () => {
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 403 }));
+  const r = await createRoutine({ title: 'ROVYM · Light Bench Press Day' });
+  expect(r).toMatchObject({ ok: false });
+  expect((r as { message: string }).message).toContain('up to 4 routines');
 });
