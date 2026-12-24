@@ -133,7 +133,7 @@ function Landing() {
           <li><b>One tap to act.</b> <span className="muted">Add a suggested routine straight to Hevy, or share any verdict as a story card.</span></li>
           <li><b>Form check.</b> <span className="muted">Film a set of almost any lift, from squats to lat pulldowns, and get rep-by-rep cues from on-device AI body tracking. Squat, deadlift, shoulder press, lat pulldown and cable row are tested on real footage; other lifts are in beta. A video you film never leaves your phone. <a href="/form?demo=squat">See a sample</a>.</span></li>
         </ul>
-        <p className="fine">ROVYM reads your workouts, exercises, routines and profile. It reads your body measurements only if you turn on the bodyweight comparison. It only creates a routine when you tap to add one. Your data is analysed in your browser and isn’t stored. <a href="/privacy.html">Privacy</a> · Not affiliated with Hevy.</p>
+        <p className="fine">ROVYM reads your workouts, exercises and profile. It reads your body measurements only if you turn on the bodyweight comparison. It only creates a routine when you tap to add one. Your data is analysed in your browser and isn’t stored. <a href="/privacy.html">Privacy</a> · Not affiliated with Hevy.</p>
       </main>
     </div>
   );

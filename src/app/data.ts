@@ -1,14 +1,13 @@
 // Loads a connected user's Hevy data through the ROVYM proxy, a page at a time.
 // Everything stays in this browser tab; nothing is saved on the server.
 import { bodyweightAllowed, forgetBodyweight } from './consent';
-import type { HevyBodyMeasurement, HevyRoutine, HevyTemplate, HevyWorkout, Unit } from '../engine/types';
+import type { HevyBodyMeasurement, HevyTemplate, HevyWorkout, Unit } from '../engine/types';
 
 export interface Loaded {
   workouts: HevyWorkout[];
   templates: HevyTemplate[];
   /** null until the user agrees to the bodyweight comparison (or if loading them failed) */
   measurements: HevyBodyMeasurement[] | null;
-  routines: HevyRoutine[];
   unit: Unit;
   username: string | null;
 }
@@ -73,14 +72,10 @@ export async function loadHevy(onProgress: (label: string, pct: number) => void)
   const workouts = await pages<HevyWorkout>('workouts', 'workouts', 10, 200, (d, t) =>
     onProgress(`Reading your workouts (${Math.min(d * 10, t * 10)} of about ${t * 10})`, 0.12 + 0.76 * (d / t)));
 
-  onProgress('Reading your routines', 0.92);
-  const [measurements, routines] = await Promise.all([
-    bodyweightAllowed(me.username ?? null) ? loadBodyweight().catch(() => null) : null,
-    pages<HevyRoutine>('routines', 'routines', 10, 20).catch(() => []),
-  ]);
+  const measurements = bodyweightAllowed(me.username ?? null) ? await loadBodyweight().catch(() => null) : null;
 
   onProgress('Thinking', 1);
-  return { workouts, templates, measurements, routines, unit, username: me.username ?? null };
+  return { workouts, templates, measurements, unit, username: me.username ?? null };
 }
 
 /** Only called after the user agrees. Hevy sends every body measurement together; ROVYM keeps the date and weight. */

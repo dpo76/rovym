@@ -58,7 +58,7 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 
 // Only these Hevy reads are reachable through the proxy.
-const READ_ALLOW = new Set(['workouts', 'exercise_templates', 'body_measurements', 'routines', 'user/info']);
+const READ_ALLOW = new Set(['workouts', 'exercise_templates', 'body_measurements', 'user/info']);
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {

@@ -24,6 +24,7 @@ test('body measurements are not requested without consent', async () => {
   const d = await loadHevy(() => {});
   expect(asked()).toBe(false);
   expect(d.measurements).toBeNull();
+  expect(calls.some((c) => c.includes('routines'))).toBe(false); // never read, only created
 });
 
 test('with consent, only dates and weights are kept', async () => {

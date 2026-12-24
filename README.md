@@ -10,7 +10,7 @@ ROVYM is a lifting coach for [Hevy](https://www.hevy.com). It reads your Hevy wo
 
 ## What it does
 
-1. **Connect Hevy** with OAuth. ROVYM reads workouts, exercises, routines and your profile (for kg/lb). Body measurements are read only if you opt in.
+1. **Connect Hevy** with OAuth. ROVYM reads workouts, exercises and your profile (for kg/lb). Body measurements are read only if you opt in.
 2. **The engine looks for patterns** across a time range you pick (8 weeks, 12 weeks, 6 months, or all time):
    - **Working:** a change that paid off. For example, going from one to two squat days a week, measured as the weekly gain in estimated 1RM before and after the change.
    - **Stalled:** no new best for 4+ weeks. If the lift is trained once a week, ROVYM suggests a lighter second day.
@@ -72,8 +72,8 @@ test/         engine and worker tests (vitest)
 ```
 
 - **Front end:** Vite + React. Share images are made with `html-to-image`.
-- **Server:** one Cloudflare Worker. It handles OAuth (authorization code, server-side token exchange, single-use rotating refresh tokens refreshed in one place only), a proxy limited to five Hevy read endpoints, and a routine endpoint that only accepts routines titled "ROVYM …" in the exact shape the app creates.
-- **Hevy API used:** `GET /v1/workouts`, `/v1/workouts/{id}`, `/v1/exercise_templates`, `/v1/body_measurements`, `/v1/routines`, `/v1/user/info`; `POST /v1/routines`. Workout videos are streamed from the media Hevy lists on the user's own workout, never from a URL the browser supplies.
+- **Server:** one Cloudflare Worker. It handles OAuth (authorization code, server-side token exchange, single-use rotating refresh tokens refreshed in one place only), a proxy limited to four Hevy read endpoints, and a routine endpoint that only accepts routines titled "ROVYM …" in the exact shape the app creates.
+- **Hevy API used:** `GET /v1/workouts`, `/v1/workouts/{id}`, `/v1/exercise_templates`, `/v1/body_measurements` (opt-in), `/v1/user/info`; `POST /v1/routines`. Workout videos are streamed from the media Hevy lists on the user's own workout, never from a URL the browser supplies.
 - **Scopes:** read-workout, read-exercise, read-routine, modify-routine, read-body-measurement, read-profile.
 
 ## Run it locally
