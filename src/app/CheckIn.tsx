@@ -22,9 +22,12 @@ interface Props {
   demo: boolean;
   username: string | null;
   onDisconnect: () => void;
+  bodyweight: Bodyweight;
 }
 
-export function CheckIn({ result, range, onRange, demo, username, onDisconnect }: Props) {
+export interface Bodyweight { on: boolean; state: 'idle' | 'loading' | 'failed'; turnOn: () => void; turnOff: () => void }
+
+export function CheckIn({ result, range, onRange, demo, username, onDisconnect, bodyweight }: Props) {
   const [i, setI] = useState(0);
   const [sharing, setSharing] = useState<Card | null>(null);
   const [adding, setAdding] = useState<Card | null>(null);
@@ -95,6 +98,7 @@ export function CheckIn({ result, range, onRange, demo, username, onDisconnect }
       <footer className="bottom">
         <a className="primary" href={demo ? '/form?demo=squat' : '/form'}>Check your form from a video</a>
         <button className="secondary" onClick={() => setSharing(card)}>Share this verdict</button>
+        <BodyweightOption {...bodyweight} status={result.meta.bodyweight} demo={demo} />
         <div className="fine">Strength, understood. · From {result.meta.sessions} Hevy sessions{demo ? ' (sample data)' : ''}</div>
       </footer>
 
@@ -109,6 +113,28 @@ export function CheckIn({ result, range, onRange, demo, username, onDisconnect }
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
+  );
+}
+
+/** Asks before ROVYM reads body measurements, says what for, and lets the user change their mind. */
+function BodyweightOption({ on, state, turnOn, turnOff, status, demo }: Bodyweight & { status: CoachResult['meta']['bodyweight']; demo: boolean }) {
+  return (
+    <section className="bw" aria-labelledby="bw-h">
+      <h2 id="bw-h" className="bw-title">Strength for your bodyweight <span className="muted">{on ? 'On' : 'Optional'}</span></h2>
+      <p className="bw-text" role="status">
+        {on
+          ? status === 'shown' ? 'Your bodyweight comparison is on the first card. It’s never added to share images.'
+            : status === 'flat' ? 'There’s no clear gain for your bodyweight in this range, so there’s nothing to add to your cards.'
+            : 'There’s no bodyweight logged in Hevy near both ends of this range, so there’s nothing to compare yet.'
+          : 'See how your strength has changed relative to your weight. ROVYM would read your body measurements from Hevy, which can count as health data, and use your weight for this comparison only. It’s analysed in your browser and never stored by ROVYM. You can turn it off at any time.'}
+        {demo && on ? ' (Sample data. With your own account, this is off until you turn it on.)' : ''}
+      </p>
+      {state === 'failed' && <p className="error" role="alert">Couldn’t load your body measurements from Hevy. Please try again.</p>}
+      <button className="secondary" onClick={on ? turnOff : turnOn} disabled={state === 'loading'}>
+        {state === 'loading' ? 'Reading your weight…' : on ? 'Turn off' : 'I agree, turn it on'}
+      </button>
+      {!on && <a className="link-small center" href="/privacy">How ROVYM handles your data</a>}
+    </section>
   );
 }
 

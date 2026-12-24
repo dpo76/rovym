@@ -346,7 +346,7 @@ export function coach(input: CoachInput): CoachResult {
   const weeks = Math.max(1, Math.round(rangeDays / 7));
   const { lifts, inRange } = buildLifts(input.workouts, input.templates ?? [], range);
   const rangeDates = `${fmtDate(range.start)} – ${fmtDateYear(range.end)}`;
-  const meta = { rangeLabel: range.label, rangeDates, sessions: inRange.length, weeks, unit, liftsAnalyzed: lifts.map((l) => l.title) };
+  const meta: CoachResult['meta'] = { bodyweight: 'none', rangeLabel: range.label, rangeDates, sessions: inRange.length, weeks, unit, liftsAnalyzed: lifts.map((l) => l.title) };
 
   if (inRange.length < MIN_WORKOUTS || rangeDays < MIN_DAYS || lifts.length === 0) {
     return {
@@ -454,6 +454,7 @@ export function coach(input: CoachInput): CoachResult {
   }
 
   // Strength for bodyweight, folded into the working card.
+  if (body.weight) meta.bodyweight = 'flat';
   if (shareLift && body.weight && cards.length) {
     const first = shareLift.sessions[0];
     const lastBest = Math.max(...shareLift.sessions.slice(-3).map((s) => s.e1rm));
@@ -463,6 +464,7 @@ export function coach(input: CoachInput): CoachResult {
       const dw = load(body.weight.now - body.weight.then, unit);
       const bwText = dw < 0 ? `while bodyweight went down ${fmtNum(Math.abs(dw))} ${u}` : dw > 0 ? `with bodyweight up ${fmtNum(dw)} ${u}` : 'at the same bodyweight';
       cards[0].evidence.push({ b: `Estimated max ${rThen.toFixed(1)}× → ${rNow.toFixed(1)}× bodyweight,`, t: `${bwText}.` });
+      meta.bodyweight = 'shown';
     }
   }
 

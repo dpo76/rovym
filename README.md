@@ -10,14 +10,14 @@ ROVYM is a lifting coach for [Hevy](https://www.hevy.com). It reads your Hevy wo
 
 ## What it does
 
-1. **Connect Hevy** with OAuth. ROVYM reads workouts, exercises, routines, body measurements and your profile (for kg/lb).
+1. **Connect Hevy** with OAuth. ROVYM reads workouts, exercises, routines and your profile (for kg/lb). Body measurements are read only if you opt in.
 2. **The engine looks for patterns** across a time range you pick (8 weeks, 12 weeks, 6 months, or all time):
    - **Working:** a change that paid off. For example, going from one to two squat days a week, measured as the weekly gain in estimated 1RM before and after the change.
    - **Stalled:** no new best for 4+ weeks. If the lift is trained once a week, ROVYM suggests a lighter second day.
    - **Watch:** a lift still climbing but with top sets dropping to 1–2 reps. ROVYM suggests a 10% reset.
    - **Pattern:** recovery. How often lifts set a new best after two or more rest days versus one.
    - **Forecast:** at the current trend, when the next round number lands. Shown only when the trend is steady (R² ≥ 0.6).
-   - **Strength for bodyweight:** shown only when body weight was logged near both ends of the range.
+   - **Strength for bodyweight (opt-in, off by default):** shown only when body weight was logged near both ends of the range.
 3. **Swipe through the verdicts**, then a plan that orders the fixes.
 4. **Act on it:** "Add to my routines" creates the suggested routine in Hevy, after you confirm.
 5. **Share** any verdict as a 1080×1920 story or 1080×1080 square image.

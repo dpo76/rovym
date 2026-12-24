@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { coach, defaultRange } from '../engine/analyze';
 import { recentSampleEnd, sampleHistory } from '../engine/sample';
 import type { DateRange } from '../engine/types';
 import { CheckIn, RANGES, type RangeKey } from './CheckIn';
-import { disconnect, loadHevy, NotConnected, type Loaded } from './data';
+import { allowBodyweight, forgetBodyweight } from './consent';
+import { disconnect, loadBodyweight, loadHevy, NotConnected, type Loaded } from './data';
 import { Logo } from './Logo';
 import { DEMOS, FormCheck, type Demo } from './FormCheck';
 
@@ -45,7 +46,30 @@ function CoachApp({ demo }: { demo: boolean }) {
       .catch((e: Error) => setError({ message: e.message, connect: e instanceof NotConnected }));
   }, [demo]);
 
-  const result = useMemo(() => (data ? coach({ ...data, range: rangeFor(range, data) }) : null), [data, range]);
+  // Bodyweight comparison: off until the user agrees, and nothing is requested from Hevy before then.
+  const [bwState, setBwState] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const bwAsk = useRef(0);
+  async function bodyweightOn() {
+    const ask = ++bwAsk.current;
+    setBwState('loading');
+    try {
+      const measurements = demo ? sampleHistory(recentSampleEnd()).measurements : await loadBodyweight();
+      if (ask !== bwAsk.current) return;
+      if (!demo) allowBodyweight(data?.username ?? null);
+      setData((d) => d && { ...d, measurements });
+      setBwState('idle');
+    } catch {
+      if (ask === bwAsk.current) setBwState('failed');
+    }
+  }
+  function bodyweightOff() {
+    bwAsk.current++;
+    if (!demo) forgetBodyweight();
+    setData((d) => d && { ...d, measurements: null });
+    setBwState('idle');
+  }
+
+  const result = useMemo(() => (data ? coach({ ...data, measurements: data.measurements ?? [], range: rangeFor(range, data) }) : null), [data, range]);
 
   if (error) {
     return (
@@ -78,6 +102,7 @@ function CoachApp({ demo }: { demo: boolean }) {
       onRange={setRange}
       demo={demo}
       username={data?.username ?? null}
+      bodyweight={{ on: !!data?.measurements, state: bwState, turnOn: () => void bodyweightOn(), turnOff: bodyweightOff }}
       onDisconnect={async () => { await disconnect(); window.location.href = '/'; }}
     />
   );
@@ -108,7 +133,7 @@ function Landing() {
           <li><b>One tap to act.</b> <span className="muted">Add a suggested routine straight to Hevy, or share any verdict as a story card.</span></li>
           <li><b>Form check.</b> <span className="muted">Film a set of almost any lift, from squats to lat pulldowns, and get rep-by-rep cues from on-device AI body tracking. Squat, deadlift, shoulder press, lat pulldown and cable row are tested on real footage; other lifts are in beta. A video you film never leaves your phone. <a href="/form?demo=squat">See a sample</a>.</span></li>
         </ul>
-        <p className="fine">ROVYM reads your workouts, exercises, routines, body measurements and profile. It only creates a routine when you tap to add one. Your data is analysed in your browser and isn’t stored. <a href="/privacy.html">Privacy</a> · Not affiliated with Hevy.</p>
+        <p className="fine">ROVYM reads your workouts, exercises, routines and profile. It reads your body measurements only if you turn on the bodyweight comparison. It only creates a routine when you tap to add one. Your data is analysed in your browser and isn’t stored. <a href="/privacy.html">Privacy</a> · Not affiliated with Hevy.</p>
       </main>
     </div>
   );

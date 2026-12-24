@@ -130,5 +130,7 @@ export interface CoachResult {
     weeks: number;
     unit: Unit;
     liftsAnalyzed: string[];
+    /** none: no weight logged near both ends of the range; flat: logged, but no clear gain for bodyweight; shown: on the working card */
+    bodyweight: 'none' | 'flat' | 'shown';
   };
 }
