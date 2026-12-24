@@ -1,7 +1,7 @@
 {
   "name": "rovym",
   "version": "1.0.0",
-  "description": "ROVYM — an AI lifting coach for Hevy. Strength, understood.",
+  "description": "ROVYM — a lifting coach for Hevy. Strength, understood.",
   "scripts": {
     "predev": "node scripts/copy-mediapipe.mjs",
     "dev": "vite",

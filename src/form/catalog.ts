@@ -48,6 +48,14 @@ const LISTS: Record<PatternId, string> = {
 export const EXERCISES: Exercise[] = (Object.keys(LISTS) as PatternId[])
   .flatMap((pattern) => LISTS[pattern].split('|').map((name) => ({ name, pattern })));
 
+/** Movements checked against real footage. Of the rows, only the cable row has been. */
+const TESTED = new Set<PatternId>(['squat', 'deadlift', 'overhead-press', 'pulldown', 'row']);
+
+/** True when a movement has only been tested on simulated lifters, so the app labels it beta. */
+export function isBeta(pattern: PatternId, name = ''): boolean {
+  return !TESTED.has(pattern) || (pattern === 'row' && !/cable/i.test(name));
+}
+
 /** The plain name used when ROVYM recognises the movement but not the exact variation. */
 export const PATTERN_NAME = Object.fromEntries((Object.keys(LISTS) as PatternId[]).map((p) => [p, LISTS[p].split('|')[0]])) as Record<PatternId, string>;
 PATTERN_NAME.squat = 'Squat';

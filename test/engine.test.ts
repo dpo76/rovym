@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { coach, defaultRange } from '../src/engine/analyze';
-import { sampleHistory } from '../src/engine/sample';
+import { recentSampleEnd, SAMPLE_END, sampleHistory } from '../src/engine/sample';
 import { e1rm, linearFit } from '../src/engine/stats';
 import { roundLoad, shortName, fmtPartOfMonth } from '../src/engine/format';
 
@@ -64,6 +64,27 @@ describe('coach on the sample history (lbs)', () => {
   });
   test('no broken numbers in any text', () => {
     expect(textOf(r)).not.toMatch(/NaN|undefined|Infinity|null/);
+  });
+});
+
+describe('demo dates', () => {
+  const day = 86_400_000;
+  test('the sample ends within the past week, on a Tuesday', () => {
+    for (let d = 0; d < 400; d++) {
+      const now = new Date(SAMPLE_END.getTime() + d * day + 3_600_000);
+      const end = recentSampleEnd(now);
+      const age = now.getTime() - end.getTime();
+      expect(age).toBeGreaterThanOrEqual(0);
+      expect(age).toBeLessThan(7 * day);
+      expect(end.getUTCDay()).toBe(2);
+    }
+  });
+  test('the verdicts stay the same whatever week it is', () => {
+    const fixed = coach({ ...h, unit: 'lbs' });
+    for (let w = 1; w <= 60; w++) {
+      const r = coach({ ...sampleHistory(new Date(SAMPLE_END.getTime() + w * 7 * day)), unit: 'lbs' });
+      expect(r.cards.map((c) => [c.tone, c.head, c.hi])).toEqual(fixed.cards.map((c) => [c.tone, c.head, c.hi]));
+    }
   });
 });
 

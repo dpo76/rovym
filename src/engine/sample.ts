@@ -27,13 +27,19 @@ const lbToKg = (lb: number) => lb / 2.2046226218;
 /** Weight (kg, plate-rounded) whose Epley estimate at `reps` is about `target`. */
 const weightFor = (targetKg: number, reps: number) => round25(reps === 1 ? targetKg : targetKg / (1 + reps / 30));
 
-/** The block ends on Tuesday Dec 15, 2026; week 0 starts Wed Sep 23. */
+/** The fixed block used by tests ends on Tuesday Dec 15, 2026; week 0 starts Wed Sep 23. */
 export const SAMPLE_END = new Date('2026-12-15T18:00:00Z');
+const WEEK = 7 * 86_400_000;
 
-export function sampleHistory() {
+/** The latest Tuesday 18:00 UTC that has already passed, so the demo always looks current. Whole weeks keep every weekday the same. */
+export function recentSampleEnd(now = new Date()): Date {
+  return new Date(SAMPLE_END.getTime() + Math.floor((now.getTime() - SAMPLE_END.getTime()) / WEEK) * WEEK);
+}
+
+export function sampleHistory(end: Date = SAMPLE_END) {
   const r = rng(42);
   const workouts: HevyWorkout[] = [];
-  const blockStart = new Date('2026-09-23T00:00:00Z'); // a Wednesday
+  const blockStart = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate() - 83)); // the Wednesday 12 weeks back
   let id = 1;
 
   const ex = (templateId: string, sets: [number, number][], warm = true) => {
@@ -102,9 +108,9 @@ export function sampleHistory() {
     }
   }
 
-  // Last session of the block, Tuesday Dec 15.
+  // Last session of the block, on the Tuesday it ends.
   workouts.push({
-    id: `w${id++}`, title: 'DMV Iron · Lift 4 · Upper', start_time: SAMPLE_END.toISOString(), end_time: new Date(SAMPLE_END.getTime() + 3_600_000).toISOString(),
+    id: `w${id++}`, title: 'DMV Iron · Lift 4 · Upper', start_time: end.toISOString(), end_time: new Date(end.getTime() + 3_600_000).toISOString(),
     exercises: [ex('6A6C31A5', [[62, 10], [62, 10]], false)],
   });
 

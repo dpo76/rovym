@@ -1,6 +1,6 @@
 # ROVYM — Strength, understood.
 
-ROVYM is an AI lifting coach for [Hevy](https://www.hevy.com). It reads your Hevy workouts and tells you what they mean: what's working, what's stalled, what to watch, and one thing to try for each. Every verdict shows the numbers behind it, and any verdict can be shared as a story or square image.
+ROVYM is a lifting coach for [Hevy](https://www.hevy.com). It reads your Hevy workouts and tells you what they mean: what's working, what's stalled, what to watch, and one thing to try for each. Every verdict shows the numbers behind it, and any verdict can be shared as a story or square image.
 
 **Your Hevy log shows what you did. ROVYM tells you what to do next.**
 
@@ -29,7 +29,7 @@ ROVYM is an AI lifting coach for [Hevy](https://www.hevy.com). It reads your Hev
 
 **Coverage** (`catalog.ts`): more than 180 exercise names in 32 movement patterns. The squat and deadlift have their own detailed checks (below). The other 30 patterns share one engine (`moves.ts`): range at each end of the rep, joints that should stay still, torso swing, range shrinking late in the set, lowering speed, left/right travel, and a slow last rep. Not covered: holds, carries, Olympic lifts, cardio, seated calf raises.
 
-**How far it's been tested:** the squat, deadlift, shoulder press, lat pulldown and cable row have been run on real footage. The other patterns have only been tested on simulated lifters.
+**How far it's been tested:** the squat, deadlift, shoulder press, lat pulldown and cable row have been run on real footage. Everything else has only been tested on simulated lifters and is labelled **Beta** in the app.
 
 For the squat and deadlift, ROVYM works out where the camera was and checks what that view can show:
 
@@ -47,7 +47,7 @@ For the squat and deadlift, ROVYM works out where the camera was and checks what
 
 ### Honesty rules
 
-- Every claim on a card is computed from your data. There is no free-form AI text that could invent numbers.
+- Every claim on a card is computed from your data. The check-in is rule-based: no AI writes the text, so nothing can invent numbers. AI is used in one place, the form check's on-device body tracking.
 - With too little data (fewer than 8 workouts, under 4 weeks, or no lift done 6+ times), ROVYM says so instead of guessing.
 - Warm-up sets are ignored. Estimated 1RM uses the Epley formula on sets of 1–12 reps.
 - Body claims appear only when body data exists.
@@ -64,7 +64,7 @@ src/engine/   analysis engine (pure TypeScript, no dependencies)
   analyze.ts    pattern detection and card wording
   stats.ts      Epley e1RM, linear fit, helpers
   format.ts     units, rounding to 5 lb / 2.5 kg, dates
-  sample.ts     deterministic sample history for demo and tests
+  sample.ts     deterministic sample history for tests; the demo shifts it by whole weeks so its dates stay current
 src/form/     form check: exercise names (catalog.ts), identification (identify.ts), squat and deadlift rules (analyze.ts), every other movement (moves.ts), simulated lifters for tests and the demo (synth.ts), in-browser pose reading (pose.ts)
 src/app/      React front end (check-in, charts, share images, routine sheet, form check)
 worker/       Cloudflare Worker: Hevy OAuth, read-only proxy, routine creation
@@ -108,7 +108,7 @@ The live site runs on Cloudflare Pages in advanced mode: the built front end plu
 - [ ] Deployed at https://rovym.app, tested with your own account and a friend's (the app allows 10 accounts before review)
 - [x] Repo pushed to GitHub: https://github.com/dpo76/rovym
 - [ ] Three screenshots: check-in card, plan card, share image
-- [ ] Apply at https://developers.hevy.com/labs. Category: **Insight**. One line: "An AI lifting coach that turns your Hevy log into verdicts, reasons and next steps, with honest data limits."
+- [ ] Apply at https://developers.hevy.com/labs. Category: **Insight**. One line: "A lifting coach that turns your Hevy log into verdicts, reasons and next steps, with honest data limits."
 - [ ] Apply for app review in the developer portal so more than 10 accounts can connect (needed for Community choice)
 
 ---

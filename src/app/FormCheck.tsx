@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { analyzeForm } from '../form/analyze';
-import { EXERCISES, PATTERN_NAME, patternFor, searchExercises, type Exercise } from '../form/catalog';
+import { EXERCISES, isBeta, PATTERN_NAME, patternFor, searchExercises, type Exercise } from '../form/catalog';
 import { checkForm, identify, shortlist } from '../form/identify';
 import { synthTrack } from '../form/synth';
 import { download, FormVideoError, MAX_SECONDS, readPoses, warmUp } from '../form/pose';
@@ -141,12 +141,13 @@ export function FormCheck({ demo }: { demo: Demo | null }) {
             <input type="file" accept="video/*" className="sr-only" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
           <p className="fine left">One set, under {MAX_SECONDS} seconds, with your hands and feet in frame. ROVYM works out the exercise, and asks if two look alike.</p>
+          <p className="fine left">Squat, deadlift, shoulder press, lat pulldown and cable row have been tested on real footage. Other lifts are in <b>beta</b>: they’ve only been tested on simulated lifters, so double-check their cues.</p>
         </section>
 
         <section aria-labelledby="lift-h">
           <h2 id="lift-h" className="form-h">Exercise (optional)</h2>
           {chosen
-            ? <div className="ex-chosen"><b>{chosen.name}</b><button className="link-small" onClick={() => setChosen(null)}>Clear</button></div>
+            ? <div className="ex-chosen"><b>{chosen.name}{isBeta(chosen.pattern, chosen.name) && <Beta />}</b><button className="link-small" onClick={() => setChosen(null)}>Clear</button></div>
             : <ExerciseSearch onPick={setChosen} />}
         </section>
 
@@ -194,6 +195,11 @@ export function FormCheck({ demo }: { demo: Demo | null }) {
 const SQUAT: Exercise = { name: 'Barbell Squat', pattern: 'squat' };
 const DEADLIFT: Exercise = { name: 'Deadlift', pattern: 'deadlift' };
 
+/** Marks lifts that haven't been checked against real footage yet. */
+function Beta() {
+  return <> <span className="beta">Beta</span></>;
+}
+
 /** Type a few letters, tap the exercise. Names ROVYM doesn't list still work when it recognises the movement. */
 function ExerciseSearch({ onPick }: { onPick: (e: Exercise) => void }) {
   const [q, setQ] = useState('');
@@ -204,7 +210,7 @@ function ExerciseSearch({ onPick }: { onPick: (e: Exercise) => void }) {
     <div className="ex-search">
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search, e.g. lat pulldown" aria-label="Search exercises" autoComplete="off" enterKeyHint="search" />
       <ul className="ex-list" aria-label="Matching exercises">
-        {found.map((e) => <li key={e.name}><button onClick={() => onPick(e)}>{e.name}</button></li>)}
+        {found.map((e) => <li key={e.name}><button onClick={() => onPick(e)}>{e.name}{isBeta(e.pattern, e.name) && <Beta />}</button></li>)}
         {pattern && <li><button onClick={() => onPick({ name: typed, pattern })}>{typed} <span className="muted small">checked as {PATTERN_NAME[pattern].toLowerCase()}</span></button></li>}
       </ul>
       {typed.length >= 3 && !found.length && !pattern && <p className="fine left" role="status">ROVYM doesn’t coach that one yet. Holds, carries, Olympic lifts and cardio aren’t covered.</p>}
@@ -227,7 +233,7 @@ function Which({ choices, again, onPick, onCancel }: { choices: Exercise[]; agai
       <main className="form-pick">
         {choices.length > 0 && (
           <ul className="ex-list big" aria-label="Likely exercises">
-            {choices.map((c, i) => <li key={c.name}><button className={i === 0 && !again ? 'first' : ''} onClick={() => onPick(c)}>{c.name}</button></li>)}
+            {choices.map((c, i) => <li key={c.name}><button className={i === 0 && !again ? 'first' : ''} onClick={() => onPick(c)}>{c.name}{isBeta(c.pattern, c.name) && <Beta />}</button></li>)}
           </ul>
         )}
         <section aria-labelledby="else-h">
@@ -325,6 +331,7 @@ function FormResultView({ result, track, src, credit, demo, onAgain, onChange }:
 
   const aspect = track.width / track.height;
   const card = result.cards[i];
+  const beta = isBeta(result.lift, result.name);
 
   return (
     <div className="screen">
@@ -332,7 +339,7 @@ function FormResultView({ result, track, src, credit, demo, onAgain, onChange }:
       <header className="top">
         <div>
           <a className="wordmark" href={demo ? '/' : '/app'} aria-label="ROVYM home"><Logo height={15} /></a>
-          <h1 className="title">{result.name ?? PATTERN_NAME[result.lift]}</h1>
+          <h1 className="title">{result.name ?? PATTERN_NAME[result.lift]}{beta && <Beta />}</h1>
           <span className="range-dates">{result.ok ? `${result.reps.length} rep${result.reps.length === 1 ? '' : 's'} found` : "Couldn't judge this one"}{result.ok && result.view ? ` · ${VIEW_NAME[result.view]}` : ''}{demo ? ' · sample' : ''}</span>
           {onChange && <button className="link-small ex-change" onClick={onChange}>Wrong exercise? Change it</button>}
         </div>
@@ -393,8 +400,9 @@ function FormResultView({ result, track, src, credit, demo, onAgain, onChange }:
       <footer className="bottom">
         {!result.ok && <button className="primary" onClick={demo ? () => { window.location.href = '/form'; } : onAgain}>Try another video</button>}
         <div className="fine">
+          {result.ok && beta ? 'Beta: this lift has only been tested on simulated lifters, so double-check these cues. ' : ''}
           {result.ok ? viewFooter(result) : ''}
-          {demo ? 'Sample: a simulated lifter, not a real video.' : credit ? credit : 'Your video stayed on this device.'}
+          {demo ? 'Sample: a simulated lifter, not a real video.' : credit ? credit : 'Your video was checked on this device.'}
           {card?.tone === 'watch' ? ' Form cues only: if something hurts, stop and see a professional.' : ''}
         </div>
       </footer>

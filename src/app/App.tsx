@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { coach, defaultRange } from '../engine/analyze';
-import { sampleHistory } from '../engine/sample';
+import { recentSampleEnd, sampleHistory } from '../engine/sample';
 import type { DateRange } from '../engine/types';
 import { CheckIn, RANGES, type RangeKey } from './CheckIn';
 import { disconnect, loadHevy, NotConnected, type Loaded } from './data';
@@ -37,7 +37,7 @@ function CoachApp({ demo }: { demo: boolean }) {
 
   useEffect(() => {
     if (demo) {
-      setData({ ...sampleHistory(), unit: 'lbs', username: null });
+      setData({ ...sampleHistory(recentSampleEnd()), unit: 'lbs', username: null });
       return;
     }
     loadHevy((label, pct) => setProgress({ label, pct }))
@@ -95,7 +95,7 @@ function Landing() {
       <main className="land-main">
         <p className="kicker">STRENGTH, UNDERSTOOD.</p>
         <h1 className="hero">Your Hevy log shows what you did. <span className="volt">ROVYM tells you what to do next.</span></h1>
-        <p className="lead">An AI lifting coach that reads your Hevy workouts and gives you verdicts, the reasons behind them, and one thing to try for each lift.</p>
+        <p className="lead">A lifting coach that reads your Hevy log and gives you verdicts, the reasons behind them, and one thing to try for each lift.</p>
         {status === 'declined' && <p className="note">No problem. You can connect any time.</p>}
         {status === 'failed' && <p className="error" role="alert">That didn’t work. Please try connecting again.</p>}
         <div className="cta">
@@ -106,7 +106,7 @@ function Landing() {
           <li><b>Verdicts, not just stats.</b> <span className="muted">“Two squat days a week is what’s working,” with the numbers behind it.</span></li>
           <li><b>Honest about stalls.</b> <span className="muted">Flat lifts, grinding sets and recovery patterns, each with a specific fix.</span></li>
           <li><b>One tap to act.</b> <span className="muted">Add a suggested routine straight to Hevy, or share any verdict as a story card.</span></li>
-          <li><b>Form check.</b> <span className="muted">Film a set of almost any lift, from squats to lat pulldowns, and get rep-by-rep cues. The video never leaves your phone. <a href="/form?demo=squat">See a sample</a>.</span></li>
+          <li><b>Form check.</b> <span className="muted">Film a set of almost any lift, from squats to lat pulldowns, and get rep-by-rep cues from on-device AI body tracking. Squat, deadlift, shoulder press, lat pulldown and cable row are tested on real footage; other lifts are in beta. A video you film never leaves your phone. <a href="/form?demo=squat">See a sample</a>.</span></li>
         </ul>
         <p className="fine">ROVYM reads your workouts, exercises, routines, body measurements and profile. It only creates a routine when you tap to add one. Your data is analysed in your browser and isn’t stored. <a href="/privacy.html">Privacy</a> · Not affiliated with Hevy.</p>
       </main>
