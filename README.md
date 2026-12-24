@@ -80,7 +80,7 @@ test/         engine and worker tests (vitest)
 
 ```bash
 npm install
-npm test                      # 170 tests: engine, coaching rules, form check (simulated and real footage, every view), OAuth/proxy flow, security
+npm test                      # all tests: engine, coaching rules, form check (simulated and real footage, every view), OAuth/proxy flow, security
 npm run dev                   # front end only; open http://localhost:5173/app?demo=1
 
 cp .dev.vars.example .dev.vars   # add your Hevy client secret and a random SESSION_SECRET

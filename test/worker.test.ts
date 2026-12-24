@@ -198,3 +198,12 @@ describe('workout videos', () => {
     expect(new Set(hosts)).toEqual(new Set(['static.cloudflareinsights.com']));
   });
 });
+
+test('a missing script is an uncached 404, never the app page', async () => {
+  const page = { fetch: async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }) };
+  const get = (path: string) => worker.fetch(new Request(`https://rovym.app${path}`), { ...env, ASSETS: page } as never);
+  const missing = await get('/static/index-abc123.js');
+  expect(missing.status).toBe(404);
+  expect(missing.headers.get('cache-control')).toBe('no-store');
+  for (const path of ['/', '/app', '/form', '/privacy', '/privacy.html']) expect((await get(path)).status).toBe(200);
+});

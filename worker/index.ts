@@ -78,11 +78,23 @@ async function route(req: Request, env: Env): Promise<Response> {
       if (url.pathname === '/api/routines' && req.method === 'POST') return await createRoutine(req, env);
       if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return json({ error: 'not_found' }, 404);
       if (req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'method_not_allowed' }, 405);
-      return env.ASSETS.fetch(req);
+      return await asset(req, env, url);
     } catch (err) {
       console.error('rovym error', (err as Error).message);
       return json({ error: 'server_error' }, 500);
     }
+}
+
+// Unknown addresses get the app's page, which is right for /app but wrong for a missing script or font. While a new
+// version rolls out, a new script can be missing for a moment; if the page were sent in its place, caches could keep
+// that wrong copy and leave visitors with a blank screen. So a missing file is a plain 404 that is never cached.
+async function asset(req: Request, env: Env, url: URL): Promise<Response> {
+  const res = await env.ASSETS.fetch(req);
+  const isFile = /\.[a-z0-9]+$/i.test(url.pathname) && !url.pathname.endsWith('.html');
+  if (isFile && (res.headers.get('content-type') ?? '').startsWith('text/html')) {
+    return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } });
+  }
+  return res;
 }
 
 function secure(res: Response): Response {
